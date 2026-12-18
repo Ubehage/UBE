@@ -1,4 +1,3 @@
-# A help file and help context are not supported.
-compiler-exit = 1
-message = {source}(2,7): error:
-message = help file
+# Err.Raise with a description, a help file and a help context (refused until 0.0.251).
+compiler-exit = 0
+program-exit = 0

@@ -4354,9 +4354,9 @@ Private Function IsErrMember(Unit As SourceUnit, ByVal Token As Long, ByVal Want
   End If
   Name = "Err." & TokenText(Unit, Token)
   Select Case TokenFolded(Unit, Token)
-    Case "number"
+    Case "number", "description", "source", "helpfile", "helpcontext"
       If (Usage = "statement") Then
-        SetErrorAt Unit, Token, Name & " is a value, not a statement; write Err.Number = <value> to set it."
+        SetErrorAt Unit, Token, Name & " is a value, not a statement; write " & Name & " = <value> to set it."
       Else
         SetErrorAt Unit, Token, Name & " cannot be used here."
       End If
@@ -4368,10 +4368,9 @@ Private Function IsErrMember(Unit As SourceUnit, ByVal Token As Long, ByVal Want
       End If
     Case "lastdllerror"
       SetErrorAt Unit, Token, Name & " can only be read: it is the error the last call of a DLL procedure left. Err.Clear sets it to 0."
-    Case "description", "source", "helpfile", "helpcontext"
-      SetErrorAt Unit, Token, Name & " is not supported yet."
     Case Else
-      SetErrorAt Unit, Token, "Err has no member called " & TokenText(Unit, Token) & "; it has Number, LastDllError, Clear and Raise (VB6: Method or data member not found)."
+      SetErrorAt Unit, Token, "Err has no member called " & TokenText(Unit, Token) & "; it has Number, Description, Source, HelpFile, HelpContext, " & _
+        "LastDllError, Clear and Raise (VB6: Method or data member not found)."
   End Select
 End Function
 
@@ -4409,6 +4408,31 @@ Private Function CheckErrDescription(Unit As SourceUnit, ByVal Node As Long) As 
   CheckErrDescription = True
 End Function
 
+'Checks Err.Source or Err.HelpFile as a value (Node: its name; Which: STRING_FUNCTION_ERR_SOURCE or
+'STRING_FUNCTION_ERR_HELP_FILE): a copy of what Err holds (owner, 2026-12-18, LANGUAGE.md), which the
+'library's StringCopy makes. Makes it a NODE_STRING_FUNCTION without arguments. Returns False after recording an
+'error.
+Private Function CheckErrSource(Unit As SourceUnit, ByVal Node As Long, ByVal Which As Long) As Boolean
+  If (FindLibraryProcedure(Unit, "strings", "stringcopy") = 0) Then
+    SetErrorAt Unit, Unit.Nodes(Node).Token, "Err." & TokenText(Unit, Unit.Nodes(Node).Token) & " needs StringCopy in the module Strings of UBE's library, " & _
+      "and the library has none or an older one. Use the library that comes with this version of UBE."
+    Exit Function
+  End If
+  Unit.Nodes(Node).Kind = NODE_STRING_FUNCTION
+  Unit.Nodes(Node).Extra = Which
+  Unit.Nodes(Node).Link = 0
+  CheckErrSource = True
+End Function
+
+'Checks an argument of Err.Raise that is a whole number (Argument: its NODE_ARGUMENT; First: its expression's
+'first node): the number, or the help context. A Variant is read as a Long (VB6, measured 2026-12-11: "1000"
+'1000, 5.5 6, Null error 94, Empty 0). Returns False after recording an error.
+Private Function CheckErrRaiseNumber(Unit As SourceUnit, Scope As NameScope, ByVal Argument As Long, ByVal First As Long) As Boolean
+  Scope.VariantRead = TYPE_LONG
+  If Not CheckExpression(Unit, Scope, First, Unit.Nodes(Argument).FirstChild) Then Exit Function
+  CheckErrRaiseNumber = CheckLoneNumber(Unit, Unit.Nodes(Argument).FirstChild, TYPE_LONG)
+End Function
+
 'Checks LastError.Description as a value (Node: its name): as Err.Description (CheckErrDescription), the
 'description of the program's own LastError has, else the standard text of its number (T39).
 Private Function CheckLastErrorDescription(Unit As SourceUnit, ByVal Node As Long) As Boolean
@@ -4429,14 +4453,17 @@ Private Sub ReportLastErrorReadOnly(Unit As SourceUnit, ByVal Token As Long)
   SetErrorAt Unit, Token, "LastError is read-only: it changes only when a run-time error reaches the program."
 End Sub
 
-'Checks a call statement of UBE's Err (Err.Clear, Err.Raise <number>[, , <description>], its arguments also
-'named as in VB6) and turns it into its statement. Returns False after recording an error.
+'Checks a call statement of UBE's Err (Err.Clear, Err.Raise <number>[, <source>, <description>, <help file>,
+'<help context>], its arguments also named as in VB6) and turns it into its statement. Returns False after
+'recording an error.
 Private Function CheckErrStatement(Unit As SourceUnit, Scope As NameScope, ByVal Statement As Long) As Boolean
   Dim CallNode As Long
   Dim Token As Long
   Dim Argument As Long
   Dim Source As Long
   Dim Described As Long
+  Dim HelpFile As Long
+  Dim HelpContext As Long
   Dim Names As String
   Dim Position As Long
   Dim Place As Long
@@ -4450,7 +4477,7 @@ Private Function CheckErrStatement(Unit As SourceUnit, Scope As NameScope, ByVal
     'Each argument's place, in order or by VB6's names (Err.Raise Description:="x", Number:=5), and where its
     'expression starts: where the statement's does, or after the argument written before it. VB6 works named
     'arguments out in the parameters' order (measured 2026-12-13), and so does Err.Raise in UBE: the number,
-    'then the description.
+    'the source, the description, the help file, the help context.
     Names = " Number Source? Description? HelpFile? HelpContext? "
     Argument = Unit.Nodes(CallNode).FirstChild
     Do While (Argument <> 0)
@@ -4488,34 +4515,42 @@ Private Function CheckErrStatement(Unit As SourceUnit, Scope As NameScope, ByVal
       SetErrorAt Unit, Token, "Err.Raise needs the number of the error (VB6: Argument not optional)."
       Exit Function
     End If
-    Source = Slots(2)
-    If (Source <> 0) Then
-      If (Unit.Nodes(Source).FirstChild <> 0) Then
-        SetErrorAt Unit, Token, "Err.Source is not supported yet, so Err.Raise takes no source; leave it out, as in Err.Raise 5, , ""text""."
-        Exit Function
+    'An argument left out (Err.Raise 5, , "text") is as none.
+    For Place = 2 To 5
+      If (Slots(Place) <> 0) Then
+        If (Unit.Nodes(Slots(Place)).FirstChild = 0) Then Slots(Place) = 0
       End If
-    End If
-    If ((Slots(4) <> 0) Or (Slots(5) <> 0)) Then
-      SetErrorAt Unit, Token, "Err.Raise with a help file or a help context is not supported; give the number and a description."
-      Exit Function
-    End If
+    Next Place
+    Source = Slots(2)
     Described = Slots(3)
-    If (Described <> 0) Then
-      If (Unit.Nodes(Described).FirstChild = 0) Then Described = 0
-    End If
-    'The number's expression starts at Starts(1) and ends below its NODE_ARGUMENT.
+    HelpFile = Slots(4)
+    HelpContext = Slots(5)
+    'The number's expression starts at Starts(1) and ends below its NODE_ARGUMENT; each other argument's starts
+    'at its Starts and ends below its own NODE_ARGUMENT, and the argument keeps where it starts in its Member.
     Unit.Nodes(Statement).Kind = NODE_ERR_RAISE
     Unit.Nodes(Statement).Flags = Starts(1)
     Unit.Nodes(Statement).Extra = Unit.Nodes(Argument).FirstChild
-    'A Variant is read as a Long (VB6, measured 2026-12-11: "1000" 1000, 5.5 6, Null error 94, Empty 0 so 5).
-    Scope.VariantRead = TYPE_LONG
-    If Not CheckExpression(Unit, Scope, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra) Then Exit Function
-    If Not CheckLoneNumber(Unit, Unit.Nodes(Statement).Extra, TYPE_LONG) Then Exit Function
+    Unit.Nodes(Statement).Record = Source
+    Unit.Nodes(Statement).Length = HelpFile
+    Unit.Nodes(Statement).Size = HelpContext
+    If Not CheckErrRaiseNumber(Unit, Scope, Argument, Starts(1)) Then Exit Function
+    If (Source <> 0) Then
+      'A source, read as a String as a description is (VB6, measured 2026-12-18: 123 is "123", Null error 94).
+      Unit.Nodes(Source).Member = Starts(2)
+      If Not CheckErrText(Unit, Scope, Source, Starts(2), Unit.Nodes(Source).FirstChild) Then Exit Function
+    End If
     If (Described <> 0) Then
-      'The description's expression starts at Starts(3) and ends below its own NODE_ARGUMENT.
       Unit.Nodes(Statement).Member = Starts(3)
       Unit.Nodes(Statement).Offset = Described
       If Not CheckErrText(Unit, Scope, Described, Starts(3), Unit.Nodes(Described).FirstChild) Then Exit Function
+    End If
+    If (HelpFile <> 0) Then
+      Unit.Nodes(HelpFile).Member = Starts(4)
+      If Not CheckErrText(Unit, Scope, HelpFile, Starts(4), Unit.Nodes(HelpFile).FirstChild) Then Exit Function
+    End If
+    If (HelpContext <> 0) Then
+      Unit.Nodes(HelpContext).Member = Starts(5)
+      If Not CheckErrRaiseNumber(Unit, Scope, HelpContext, Starts(5)) Then Exit Function
     End If
     CheckErrStatement = True
     Exit Function
@@ -5769,13 +5804,26 @@ Private Function CheckAssignment(Unit As SourceUnit, Scope As NameScope, ByVal S
   Token = Unit.Nodes(Statement).Token
   If (Unit.Nodes(Statement).Qualifier <> 0) Then
     If IsBuiltIn(Unit, Scope, Unit.Nodes(Statement).Qualifier, "err") Then
-      If TokenNameIs(Unit, Token, "description") Then
-        'A description of the program's own (owner, 2026-12-10: "allow for full customization").
+      If (TokenNameIs(Unit, Token, "description") Or TokenNameIs(Unit, Token, "source") Or TokenNameIs(Unit, Token, "helpfile")) Then
+        'A description of the program's own (owner, 2026-12-10: "allow for full customization"), a source or
+        'a help file (owner, 2026-12-18).
         Unit.Nodes(Statement).Kind = NODE_ERR_TEXT_SET
+        If TokenNameIs(Unit, Token, "source") Then
+          Unit.Nodes(Statement).Link = ERR_MEMBER_SOURCE
+        ElseIf TokenNameIs(Unit, Token, "helpfile") Then
+          Unit.Nodes(Statement).Link = ERR_MEMBER_HELP_FILE
+        Else
+          Unit.Nodes(Statement).Link = ERR_MEMBER_DESCRIPTION
+        End If
         CheckAssignment = CheckErrText(Unit, Scope, Statement, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra)
         Exit Function
       End If
-      If Not IsErrMember(Unit, Token, "number", "assignment") Then Exit Function
+      If TokenNameIs(Unit, Token, "helpcontext") Then
+        Unit.Nodes(Statement).Link = ERR_MEMBER_HELP_CONTEXT
+      Else
+        If Not IsErrMember(Unit, Token, "number", "assignment") Then Exit Function
+        Unit.Nodes(Statement).Link = ERR_MEMBER_NUMBER
+      End If
       Unit.Nodes(Statement).Kind = NODE_ERR_SET
     ElseIf IsBuiltIn(Unit, Scope, Unit.Nodes(Statement).Qualifier, "lasterror") Then
       ReportLastErrorReadOnly Unit, Unit.Nodes(Statement).Qualifier
@@ -10922,8 +10970,16 @@ Private Function CheckExpression(Unit As SourceUnit, Scope As NameScope, ByVal F
           If IsBuiltIn(Unit, Scope, Unit.Nodes(Node).Qualifier, "err") Then
             If TokenNameIs(Unit, Token, "lastdllerror") Then
               Unit.Nodes(Node).Kind = NODE_LAST_DLL_ERROR
+              Unit.Nodes(Node).Extra = 0
+            ElseIf TokenNameIs(Unit, Token, "helpcontext") Then
+              Unit.Nodes(Node).Kind = NODE_LAST_DLL_ERROR
+              Unit.Nodes(Node).Extra = CONTEXT_ERR_HELP_CONTEXT
             ElseIf TokenNameIs(Unit, Token, "description") Then
               If Not CheckErrDescription(Unit, Node) Then Exit Function
+            ElseIf TokenNameIs(Unit, Token, "source") Then
+              If Not CheckErrSource(Unit, Node, STRING_FUNCTION_ERR_SOURCE) Then Exit Function
+            ElseIf TokenNameIs(Unit, Token, "helpfile") Then
+              If Not CheckErrSource(Unit, Node, STRING_FUNCTION_ERR_HELP_FILE) Then Exit Function
             Else
               If Not IsErrMember(Unit, Token, "number", "value") Then Exit Function
               Unit.Nodes(Node).Kind = NODE_ERR

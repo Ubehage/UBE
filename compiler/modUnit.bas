@@ -89,18 +89,21 @@ Public Const NODE_GOTO As Long = 42       'GoTo: Token = the label's name or num
 Public Const NODE_ERR As Long = 43        'Err or Err.Number in an expression: the number of the last run-time error
 Public Const NODE_WAS_ERROR As Long = 44  'WasError in an expression: True once per error (Boolean)
 Public Const NODE_ERR_CLEAR As Long = 45  'Err.Clear
-Public Const NODE_ERR_SET As Long = 46    'Err = <value> or Err.Number = <value>: the value's first node in Flags, top node
-                                          'in Extra (as NODE_ASSIGNMENT)
+Public Const NODE_ERR_SET As Long = 46    'Err = <value>, Err.Number or Err.HelpContext = <value> (Link: its ERR_MEMBER_
+                                          'value): the value's first node in Flags, top node in Extra (as NODE_ASSIGNMENT)
 Public Const NODE_ON_ERROR As Long = 47   'On Error: Flags = one of the ON_ERROR_ values; for ON_ERROR_GOTO Token = the
                                           'label's name or number and Link = its NODE_LABEL
 Public Const NODE_RESUME As Long = 48     'Resume: Flags = one of the RESUME_ values; for RESUME_LABEL Token = the label's
                                           'name or number and Link = its NODE_LABEL
-Public Const NODE_ERR_RAISE As Long = 49  'Err.Raise <number>[, , <description>]: the number's first node in Flags, top node
-                                          'in Extra; with a description, its first node in Member and its NODE_ARGUMENT
-                                          'in Offset (0 without one)
+Public Const NODE_ERR_RAISE As Long = 49  'Err.Raise <number>[, <source>, <description>, <help file>, <help context>]: the
+                                          'number's first node in Flags, top node in Extra; with a description, its first
+                                          'node in Member and its NODE_ARGUMENT in Offset (0 without one); the NODE_ARGUMENT
+                                          'of a source in Record, of a help file in Length, of a help context in Size (0
+                                          'without one), each with its expression's first node in its Member
 Public Const NODE_LIBRARY As Long = 50    'the last child of a Sub or Function declared with Declare: Token = the DLL's
                                           'name (a string token), Extra = the Alias string token or 0
-Public Const NODE_LAST_DLL_ERROR As Long = 51 'Err.LastDllError in an expression: the error the last DLL call left
+Public Const NODE_LAST_DLL_ERROR As Long = 51 'Err.LastDllError in an expression: the error the last DLL call left; with
+                                          'Extra = CONTEXT_ERR_HELP_CONTEXT, Err.HelpContext (a Long of the context there)
 Public Const NODE_TYPE As Long = 52       'a user-defined type: Token = its first token (Public, Private, Global or
                                           'Type), Extra = its name token, Link = VARIABLE_PUBLIC unless Private;
                                           'its children are its members, Dims in order
@@ -158,8 +161,9 @@ Public Const NODE_ARRAY_SET As Long = 70  '<dynamic array> = <array>, made from 
                                           'and value as there; the value is the name of an array of the same type)
 Public Const NODE_STRPTR As Long = 71     'StrPtr(S): the address of a String variable's characters, 0 when it is empty (its
                                           'argument has Flags = ARGUMENT_BY_REFERENCE, as VarPtr's; made like a NODE_VARPTR)
-Public Const NODE_ERR_TEXT_SET As Long = 72 'Err.Description = <value>, made from a NODE_ASSIGNMENT by the checks (its value as
-                                          'there; Size = CONVERT_TO_STRING etc. for a number)
+Public Const NODE_ERR_TEXT_SET As Long = 72 'Err.Description, Err.Source or Err.HelpFile = <value> (Link: its ERR_MEMBER_
+                                          'value), made from a NODE_ASSIGNMENT by the checks (its value as there; Size =
+                                          'CONVERT_TO_STRING etc. for a number)
 Public Const NODE_ENUM As Long = 73       'an Enum: Token = its first token (Public, Private, Global or Enum), Extra = its
                                           'name token, Link = VARIABLE_PUBLIC unless Private. Its members are NODE_CONSTs
                                           'under the root after it (type Long, Link as the Enum's), each with Record = the
@@ -272,6 +276,15 @@ Public Const STRING_FUNCTION_OCT As Long = 32           'Oct$(N): the octal digi
 Public Const STRING_FUNCTION_CSTR_STRING As Long = 33   'CStr of a String: a copy of it (set by the checks)
 Public Const STRING_FUNCTION_CSTR_BOOLEAN As Long = 34  'CStr of a Boolean: "True" or "False" (set by the checks)
 Public Const STRING_FUNCTION_LAST_ERROR_TEXT As Long = 35 'LastError.Description: as Err.Description, of LastError (T39)
+Public Const STRING_FUNCTION_ERR_SOURCE As Long = 36    'Err.Source (no arguments)
+Public Const STRING_FUNCTION_ERR_HELP_FILE As Long = 37 'Err.HelpFile (no arguments)
+
+'Which member of Err a NODE_ERR_TEXT_SET or NODE_ERR_SET sets (its Link).
+Public Const ERR_MEMBER_NUMBER As Long = 0        'Err.Number (NODE_ERR_SET)
+Public Const ERR_MEMBER_DESCRIPTION As Long = 0   'Err.Description (NODE_ERR_TEXT_SET)
+Public Const ERR_MEMBER_SOURCE As Long = 1
+Public Const ERR_MEMBER_HELP_FILE As Long = 2
+Public Const ERR_MEMBER_HELP_CONTEXT As Long = 3
 
 'UBE's built-in constants (VB6's): their places in SourceUnit.BuiltInConstants.
 Public Const BUILT_IN_VBCR As Long = 1
@@ -543,6 +556,7 @@ Public Type SourceUnit
   IsClass As Boolean      'a class module (a project's Class= line, a .cls file), not a module
   HoldsObject As Boolean  'a hidden module that holds a predeclared class's object (modCompiler)
   IsConsole As Boolean    'a project with Console=Yes: a console program (modProject)
+  ProjectName As String   'a project's Name= (modProject), "" without one
   Text() As Long          'the source as code points (from 0), then the text of tokens made by AddNameToken
   TextLength As Long      'the source's length
   AddedText As Long       'how many code points AddNameToken put after the source
@@ -1121,6 +1135,8 @@ Public Function StringFunctionRoutine(ByVal Which As Long) As String
       StringFunctionRoutine = "StringJoinSpaced"
     Case STRING_FUNCTION_ERR_TEXT, STRING_FUNCTION_LAST_ERROR_TEXT
       StringFunctionRoutine = "StringErrorText"
+    Case STRING_FUNCTION_ERR_SOURCE, STRING_FUNCTION_ERR_HELP_FILE
+      StringFunctionRoutine = "StringCopy"
     Case STRING_FUNCTION_HEX
       StringFunctionRoutine = "StringHex"
     Case STRING_FUNCTION_OCT

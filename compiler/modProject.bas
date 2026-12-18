@@ -15,9 +15,10 @@ End Type
 'Reads the lines of a decoded project file into Modules (from 1) and returns how many there are. Lines are
 '<key>=<value>; keys in any case. Module=<name>; <file> and Class=<name>; <file> lines make the program; Type
 'must be Exe and Startup Sub Main; Console=Yes makes a console program (Project.IsConsole; Console=No, the same
-'as none, a windowed one); forms and other parts are refused as not supported yet; other keys (Name,
-'ExeName32, versions, Reference, ...) do not change the program and are skipped, and so is everything from
-'the first [section] on. Records an error in Project and returns 0 when the file cannot be used.
+'as none, a windowed one); Name is the program's name (Project.ProjectName), which Err.Source gives; forms and
+'other parts are refused as not supported yet; other keys (ExeName32, versions, Reference, ...) do not change
+'the program and are skipped, and so is everything from the first [section] on. Records an error in Project and
+'returns 0 when the file cannot be used.
 Public Function ReadProject(Project As SourceUnit, Modules() As ProjectModule) As Long
   Dim Position As Long
   Dim LineStart As Long
@@ -115,6 +116,8 @@ Private Function ReadProjectLine(Project As SourceUnit, Modules() As ProjectModu
           SetError Project, "Console takes Yes (a console program) or No (a windowed one), not " & Value & ".", Line, ((ValueStart - LineStart) + 1)
           Exit Function
       End Select
+    Case "name"
+      Project.ProjectName = Unquoted(Value)
     Case "module"
       If Not ReadModuleLine(Project, Modules, Count, ValueStart, ValueEnd, Line, LineStart, False) Then Exit Function
     Case "class"

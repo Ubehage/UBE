@@ -300,6 +300,13 @@ Public Function CompileProgram(ByVal SourcePath As String, ByVal OutputPath As S
   'The IR stays in four pieces, never joined: each joined copy of a long program's IR costs as much again (the
   '32-bit seed ran out of its 2 GB with 2000 Functions, 2026-12-16; HostWriteTextParts writes them).
   ReDim IRParts(1 To 4) As String
+  'The program's name, Err.Source of its errors (owner, 2026-12-18): Name= of its project, else the name of its
+  'project or source file without the extension.
+  If (Len(Project.ProjectName) > 0) Then
+    SetProgramName Project.ProjectName
+  Else
+    SetProgramName FileTitle(SourcePath)
+  End If
   IRParts(2) = EmitProgram(Units, Count, (ModuleCount + 1), Target, UsesDivide, UsesMemory)
   Index = EmitFailedUnit()
   If (Index <> 0) Then

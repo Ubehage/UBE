@@ -1,5 +1,15 @@
 UBE: list of changes, newest first.
 
+- **0.0.251** (2026-12-18): `Err.Source`, `Err.HelpFile` and `Err.HelpContext`, and all five arguments of
+  `Err.Raise` (WORK-MISSED section 3, item 15; the owner's choices of 2026-12-18).
+  - `Err.Raise 5, "Parser", "text", "help.chm", 10` and `Err.Source = "x"` work, and so does reading them. An
+    argument left out keeps what Err has, as in VB6 (measured). An error whose source the program did not give
+    has the program's name as its source: `Name=` of the project, else the project's or source file's name
+    without the extension. The help file and context are "" and 0 unless the program gives them (VB6 gives
+    1000000 + the number there). `Err.Clear`, `On Error` and `Resume` clear them; a run-time error gives the
+    program's name, "" and 0. Each thread has its own; Class_Terminate gets the caller's and gives them back.
+  - The four cases that expected a source or help to be refused now check that they work.
+
 - **0.0.250** (2026-12-18): `Abs`, `Fix` and `Int` of a whole number keep its type (found with 0.0.249).
   - `X = Abs(I)` with I an Integer gave a Variant holding a LongLong, `TypeName(Abs(I))` "LongLong"; VB6 gives the
     argument's type (measured: Byte, Integer, Long; a Boolean an Integer), and so does UBE now. A result that does

@@ -93,7 +93,13 @@ Private Const META_STRING_COPY As Long = 64
 'description of the program's own (i8) at CONTEXT_LAST_HAS_TEXT, that text (i64, 0 for none) at
 'CONTEXT_LAST_TEXT, whether the text is LastError's own (i8, else it is Err's) at CONTEXT_LAST_OWNS_TEXT, and
 'a text of its own that a newer error replaced, waiting to be freed (i64, 0 for none), at CONTEXT_LAST_WAITING
-'(EmitLastErrorRoutines). Each thread's lists of what waits to be given back or copied while it works through
+'(EmitLastErrorRoutines). Err.Source (0.0.251, owner 2026-12-18, LANGUAGE.md): at CONTEXT_ERR_SOURCE_KIND what
+'it is (i8: ERR_SOURCE_NONE "", ERR_SOURCE_PROGRAM the program's name, ERR_SOURCE_OWN the String at
+'CONTEXT_ERR_SOURCE); Err.HelpFile: the String at CONTEXT_ERR_HELP_FILE while the i8 at CONTEXT_ERR_HAS_HELP_FILE
+'is 1, else ""; Err.HelpContext (i32) at CONTEXT_ERR_HELP_CONTEXT. Only a new source or help file replaces (and
+'frees) the String there; clearing them only changes the kind or flag, so a library routine's On Error that
+'clears Err is undone by putting the kind and flag back (EmitRestoreError). Each thread's lists of what waits to
+'be given back or copied while it works through
 'arrays in arrays or objects that end inside each other, too deep for its stack (T43: each thread has its own):
 'how deep it is (i64) and the first that waits (ptr), at CONTEXT_FREE_DEPTH and CONTEXT_FREE_WAITING
 '(@ube.vararray.release), CONTEXT_COPY_DEPTH and CONTEXT_COPY_WAITING (@ube.vararray.copy), CONTEXT_OBJECT_DEPTH
@@ -106,7 +112,12 @@ Public Const CONTEXT_COPY_DEPTH As Long = 80
 Public Const CONTEXT_COPY_WAITING As Long = 88
 Public Const CONTEXT_OBJECT_DEPTH As Long = 96
 Public Const CONTEXT_OBJECT_WAITING As Long = 104
-Public Const CONTEXT_FIXED As Long = 112
+Public Const CONTEXT_ERR_SOURCE As Long = 112
+Public Const CONTEXT_ERR_HELP_FILE As Long = 120
+Public Const CONTEXT_ERR_HELP_CONTEXT As Long = 128
+Public Const CONTEXT_ERR_SOURCE_KIND As Long = 132
+Public Const CONTEXT_ERR_HAS_HELP_FILE As Long = 133
+Public Const CONTEXT_FIXED As Long = 136
 Public Const CONTEXT_WAS_ERROR As Long = 4
 Public Const CONTEXT_RAISING As Long = 5
 Public Const CONTEXT_STACK_LIMIT As Long = 8
@@ -118,6 +129,16 @@ Public Const CONTEXT_LAST_HAS_TEXT As Long = 40
 Public Const CONTEXT_LAST_OWNS_TEXT As Long = 41
 Public Const CONTEXT_LAST_TEXT As Long = 48
 Public Const CONTEXT_LAST_WAITING As Long = 56
+
+'What Err.Source is (CONTEXT_ERR_SOURCE_KIND): "" (after Err.Clear and at the start), the program's name (an
+'error whose source the program did not give), or a source the program gave (VB6, measured 2026-12-18: it stays
+'for later Err.Raise without one, also when it is "").
+Private Const ERR_SOURCE_NONE As Long = 0
+Private Const ERR_SOURCE_PROGRAM As Long = 1
+Private Const ERR_SOURCE_OWN As Long = 2
+
+'The program's name, Err.Source of its errors (SetProgramName; @ube.program.name, EmitShared).
+Private ProgramName As String
 
 'Errors of a procedure in a DLL (Declare), when it is called the first time (VB6, measured 2026-12-09).
 Private Const ERROR_FILE_NOT_FOUND As Long = 53     'the DLL is not there
@@ -512,6 +533,15 @@ Public Function EmitThreadEnd() As String
     Text = Text & "  %errtext = load i64, ptr %errtextp" & vbLf
     Text = Text & "  store i64 0, ptr %errtextp" & vbLf
     Text = Text & "  call void @ube.errtext.drop(ptr %ctx, i64 %errtext, ptr " & ThreadFreeName & ")" & vbLf
+    'Err's source and help file (0.0.251).
+    Text = Text & "  %srctextp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_SOURCE) & vbLf
+    Text = Text & "  %srctext = load i64, ptr %srctextp" & vbLf
+    Text = Text & "  store i64 0, ptr %srctextp" & vbLf
+    Text = Text & "  call void @ube.string.free(ptr %ctx, i64 %srctext, ptr " & ThreadFreeName & ")" & vbLf
+    Text = Text & "  %helptextp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HELP_FILE) & vbLf
+    Text = Text & "  %helptext = load i64, ptr %helptextp" & vbLf
+    Text = Text & "  store i64 0, ptr %helptextp" & vbLf
+    Text = Text & "  call void @ube.string.free(ptr %ctx, i64 %helptext, ptr " & ThreadFreeName & ")" & vbLf
     Text = Text & "  %ownsp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_OWNS_TEXT) & vbLf
     Text = Text & "  %owns = load i8, ptr %ownsp" & vbLf
     Text = Text & "  %lasttextp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_TEXT) & vbLf
@@ -809,6 +839,13 @@ Private Function StringConstantName(Unit As SourceUnit, ByVal Node As Long) As S
   StringConstantName = "@m" & CStr(Unit.Index) & ".s" & CStr(Node)
 End Function
 
+'Sets the program's name, which Err.Source gives for an error whose source the program did not give (owner,
+'2026-12-18): Name= of its project, else the name of its project or source file without the extension
+'(modCompiler). Set before EmitProgram.
+Public Sub SetProgramName(ByVal Name As String)
+  ProgramName = Name
+End Sub
+
 'Returns the IR every program needs once, before its modules: the LLVM functions it uses, and UBE's division
 'routine when a module uses it.
 Public Function EmitShared(ByVal UsesDivide As Boolean) As String
@@ -831,6 +868,11 @@ Public Function EmitShared(ByVal UsesDivide As Boolean) As String
   'How many threads run the program's code (T43): the main thread from the start, another while the system calls
   'the program on it (EmitCallbackEntries) or while it ends (@ube.thread.end). The collector runs only at 1.
   AddLine State, "@ube.threads.running = internal global i64 1, align 8"
+  'The program's name as a String's constant (its length, then its characters and a 0), for Err.Source.
+  If (Len(ProgramName) > 0) Then
+    AddLine State, "@ube.program.name = private unnamed_addr constant <{ i64, [" & CStr(Len(ProgramName) + 1) & " x i16] }> <{ i64 " & _
+      CStr(Len(ProgramName)) & ", [" & CStr(Len(ProgramName) + 1) & " x i16] [" & NameCharacters(ProgramName) & "] }>, align 8"
+  End If
   EmitThreadRoutines State
   EmitStringFreeRoutine State
   EmitSetErrorRoutine State
@@ -1837,6 +1879,16 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, "  %hastext = load i8, ptr %hastextp"
   AddLine State, "  %textp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_TEXT)
   AddLine State, "  %text = load i64, ptr %textp"
+  AddLine State, "  %srckindp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_SOURCE_KIND)
+  AddLine State, "  %srckind = load i8, ptr %srckindp"
+  AddLine State, "  %srctextp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_SOURCE)
+  AddLine State, "  %srctext = load i64, ptr %srctextp"
+  AddLine State, "  %hashelpp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_HELP_FILE)
+  AddLine State, "  %hashelp = load i8, ptr %hashelpp"
+  AddLine State, "  %helptextp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HELP_FILE)
+  AddLine State, "  %helptext = load i64, ptr %helptextp"
+  AddLine State, "  %helpctxp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HELP_CONTEXT)
+  AddLine State, "  %helpctx = load i32, ptr %helpctxp"
   AddLine State, "  %freep = getelementptr i8, ptr %meta, i64 " & CStr(META_STRING_FREE)
   AddLine State, "  %free = load ptr, ptr %freep"
   AddLine State, "  %canfree = icmp ne ptr %free, null"
@@ -1864,7 +1916,54 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, "  br label %starttext"
   AddLine State, "starttext:"
   AddLine State, "  %intext = phi i64 [ 0, %owntext ], [ %copied, %copytext ]"
+  AddLine State, "  %indeschas = phi i8 [ %hastext, %owntext ], [ %inhastext, %copytext ]"
   AddLine State, "  store i64 %intext, ptr %textp"
+  'Its own copies of the source and help file the caller gave, made the same way (a failed copy: none).
+  AddLine State, "  %srcown = icmp eq i8 %srckind, " & CStr(ERR_SOURCE_OWN)
+  AddLine State, "  %srcany = icmp ne i64 %srctext, 0"
+  AddLine State, "  %srcneed = and i1 %srcown, %srcany"
+  AddLine State, "  br i1 %srcneed, label %copysource, label %startsource"
+  AddLine State, "copysource:"
+  AddLine State, "  %copysp = getelementptr i8, ptr %meta, i64 " & CStr(META_STRING_COPY)
+  AddLine State, "  %copys = load ptr, ptr %copysp"
+  AddLine State, "  %srclimit = load i64, ptr %limitp"
+  AddLine State, "  %srclower = sub i64 %srclimit, " & CStr(LIBRARY_STACK)
+  AddLine State, "  store i64 %srclower, ptr %limitp"
+  AddLine State, "  %srccopied = notail call i64 %copys(ptr %ctx, i64 %srctext)"
+  AddLine State, "  store i64 %srclimit, ptr %limitp"
+  AddLine State, "  %srcok = icmp ne i64 %srccopied, 0"
+  AddLine State, "  %srccopykind = select i1 %srcok, i8 " & CStr(ERR_SOURCE_OWN) & ", i8 " & CStr(ERR_SOURCE_NONE)
+  AddLine State, "  br label %startsource"
+  AddLine State, "startsource:"
+  AddLine State, "  %insrc = phi i64 [ 0, %starttext ], [ %srccopied, %copysource ]"
+  AddLine State, "  %insrckind = phi i8 [ %srckind, %starttext ], [ %srccopykind, %copysource ]"
+  AddLine State, "  store i64 %insrc, ptr %srctextp"
+  AddLine State, "  %helpown = icmp ne i8 %hashelp, 0"
+  AddLine State, "  %helpany = icmp ne i64 %helptext, 0"
+  AddLine State, "  %helpneed = and i1 %helpown, %helpany"
+  AddLine State, "  br i1 %helpneed, label %copyhelp, label %starthelp"
+  AddLine State, "copyhelp:"
+  AddLine State, "  %copyhp = getelementptr i8, ptr %meta, i64 " & CStr(META_STRING_COPY)
+  AddLine State, "  %copyh = load ptr, ptr %copyhp"
+  AddLine State, "  %helplimit = load i64, ptr %limitp"
+  AddLine State, "  %helplower = sub i64 %helplimit, " & CStr(LIBRARY_STACK)
+  AddLine State, "  store i64 %helplower, ptr %limitp"
+  AddLine State, "  %helpcopied = notail call i64 %copyh(ptr %ctx, i64 %helptext)"
+  AddLine State, "  store i64 %helplimit, ptr %limitp"
+  AddLine State, "  %helpok = icmp ne i64 %helpcopied, 0"
+  AddLine State, "  %helpcopyhas = zext i1 %helpok to i8"
+  AddLine State, "  br label %starthelp"
+  AddLine State, "starthelp:"
+  AddLine State, "  %inhelp = phi i64 [ 0, %startsource ], [ %helpcopied, %copyhelp ]"
+  AddLine State, "  %inhashelp = phi i8 [ %hashelp, %startsource ], [ %helpcopyhas, %copyhelp ]"
+  AddLine State, "  store i64 %inhelp, ptr %helptextp"
+  'What a failed copy (error 7) changed in Err goes back.
+  AddLine State, "  store i32 %number, ptr %ctx"
+  AddLine State, "  store i8 %was, ptr %wasp"
+  AddLine State, "  store i8 %indeschas, ptr %hastextp"
+  AddLine State, "  store i8 %insrckind, ptr %srckindp"
+  AddLine State, "  store i8 %inhashelp, ptr %hashelpp"
+  AddLine State, "  store i32 %helpctx, ptr %helpctxp"
   AddLine State, "  br label %call"
   AddLine State, "call:"
   AddLine State, "  store i8 0, ptr %raisingp"
@@ -1873,12 +1972,22 @@ Private Sub EmitObjectRoutines(State As EmitState)
   AddLine State, "  store i8 %was, ptr %wasp"
   AddLine State, "  store i8 %raising, ptr %raisingp"
   AddLine State, "  store i8 %hastext, ptr %hastextp"
+  AddLine State, "  store i8 %srckind, ptr %srckindp"
+  AddLine State, "  store i8 %hashelp, ptr %hashelpp"
+  AddLine State, "  store i32 %helpctx, ptr %helpctxp"
   AddLine State, "  br i1 %canfree, label %restoretext, label %done"
   AddLine State, "restoretext:"
   AddLine State, "  %lefttext = load i64, ptr %textp"
   AddLine State, "  store i64 %text, ptr %textp"
-  'What it leaves may be LastError's, which then keeps it (@ube.errtext.drop).
+  'What it leaves may be LastError's, which then keeps it (@ube.errtext.drop); its source and help file are
+  'freed.
   AddLine State, "  call void @ube.errtext.drop(ptr %ctx, i64 %lefttext, ptr %free)"
+  AddLine State, "  %leftsrc = load i64, ptr %srctextp"
+  AddLine State, "  store i64 %srctext, ptr %srctextp"
+  AddLine State, "  call void @ube.string.free(ptr %ctx, i64 %leftsrc, ptr %free)"
+  AddLine State, "  %lefthelp = load i64, ptr %helptextp"
+  AddLine State, "  store i64 %helptext, ptr %helptextp"
+  AddLine State, "  call void @ube.string.free(ptr %ctx, i64 %lefthelp, ptr %free)"
   AddLine State, "  br label %done"
   AddLine State, "done:"
   AddLine State, "  ret void"
@@ -3798,24 +3907,43 @@ Private Sub EmitOnError(State As EmitState, ByVal Kind As Long, ByVal Label As L
   End Select
 End Sub
 
-'Writes Err.Raise <number>[, , <description>] as the statement whose block is Prefix. The number must fit a
-'Long (else error 6, an ordinary error: nothing is raised); 0 and numbers over 65535 raise 5 (VB6, measured
-'2026-12-09). A description is worked out after the number, before the number is tested (VB6, measured
-'2026-12-13: with a number that overflows, the description is worked out too), and stored with it; without
-'one, a description of the program's own stays only when the number does (EmitKeepErrText). The
-'error goes to the handler when one is set and not running; otherwise the procedure is left at once
+'Writes Err.Raise <number>[, <source>, <description>, <help file>, <help context>] as the statement whose block
+'is Prefix. The number and the help context must fit a Long (else error 6, an ordinary error: nothing is
+'raised); 0 and numbers over 65535 raise 5 (VB6, measured 2026-12-09). The arguments are worked out in their
+'order before the number is tested (VB6, measured 2026-12-13: with a number that overflows, the description is
+'worked out too), and stored with it; without a description, one of the program's own stays only when the
+'number does (EmitKeepErrText). A source, help file or help context left out keeps what Err has (VB6, measured
+'2026-12-18), except that a source the program never gave becomes the program's name; in the library's modules
+'Err.Raise is a run-time error of VB6's own, so they become the program's name, "" and 0 (EmitRunTimeSource).
+'The error goes to the handler when one is set and not running; otherwise the procedure is left at once
 '(LANGUAGE.md), with the raising flag set so the caller's statement fails.
 Private Sub EmitErrRaise(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
   Dim Value As String
   Dim Name As String
   Dim Carry As String
+  Dim Source As Long
+  Dim HelpFile As Long
+  Dim HelpContext As Long
+  Dim Fits As String
 
+  Source = Unit.Nodes(Statement).Record
+  HelpFile = Unit.Nodes(Statement).Length
+  HelpContext = Unit.Nodes(Statement).Size
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
   Value = State.Values(Unit.Nodes(Statement).Extra)
   Carry = CarryOf(Unit, Unit.Nodes(Statement).Extra)
+  If (Source <> 0) Then EmitExpression Unit, State, Unit.Nodes(Source).Member, Unit.Nodes(Source).FirstChild, Prefix
   If (Unit.Nodes(Statement).Offset <> 0) Then EmitExpression Unit, State, Unit.Nodes(Statement).Member, Unit.Nodes(Unit.Nodes(Statement).Offset).FirstChild, Prefix
+  If (HelpFile <> 0) Then EmitExpression Unit, State, Unit.Nodes(HelpFile).Member, Unit.Nodes(HelpFile).FirstChild, Prefix
+  If (HelpContext <> 0) Then EmitExpression Unit, State, Unit.Nodes(HelpContext).Member, Unit.Nodes(HelpContext).FirstChild, Prefix
   Name = NewTemp(State)
-  AddLine State, "  br i1 " & EmitFitsTest(State, Name, Value, Carry, TYPE_LONG) & ", label %" & Prefix & ".raise, label %" & Prefix & ".overflow"
+  Fits = EmitFitsTest(State, Name, Value, Carry, TYPE_LONG)
+  If (HelpContext <> 0) Then
+    AddLine State, "  " & Name & ".fitsboth = and i1 " & Fits & ", " & _
+      EmitFitsTest(State, Name & ".ctx", State.Values(Unit.Nodes(HelpContext).FirstChild), CarryOf(Unit, Unit.Nodes(HelpContext).FirstChild), TYPE_LONG)
+    Fits = Name & ".fitsboth"
+  End If
+  AddLine State, "  br i1 " & Fits & ", label %" & Prefix & ".raise, label %" & Prefix & ".overflow"
   AddLine State, Prefix & ".raise:"
   EmitCutTo State, Name & ".value", Value, Carry, 32
   AddLine State, "  " & Name & ".zero = icmp eq i32 " & Name & ".value, 0"
@@ -3826,6 +3954,27 @@ Private Sub EmitErrRaise(Unit As SourceUnit, State As EmitState, ByVal Statement
     EmitErrTextStore Unit, State, Unit.Nodes(Statement).Offset, Unit.Nodes(Unit.Nodes(Statement).Offset).FirstChild, Prefix
   Else
     EmitKeepErrText State, Name & ".number"
+  End If
+  If Not State.RecordsErrors Then EmitRunTimeSource State, Name & "."
+  AddLine State, "  " & Name & ".kindp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_SOURCE_KIND)
+  If (Source <> 0) Then
+    EmitErrStringStore Unit, State, Source, Unit.Nodes(Source).FirstChild, CONTEXT_ERR_SOURCE, Prefix
+    AddLine State, "  store i8 " & CStr(ERR_SOURCE_OWN) & ", ptr " & Name & ".kindp"
+  ElseIf State.RecordsErrors Then
+    AddLine State, "  " & Name & ".kind = load i8, ptr " & Name & ".kindp"
+    AddLine State, "  " & Name & ".own = icmp eq i8 " & Name & ".kind, " & CStr(ERR_SOURCE_OWN)
+    AddLine State, "  " & Name & ".newkind = select i1 " & Name & ".own, i8 " & CStr(ERR_SOURCE_OWN) & ", i8 " & CStr(ERR_SOURCE_PROGRAM)
+    AddLine State, "  store i8 " & Name & ".newkind, ptr " & Name & ".kindp"
+  End If
+  If (HelpFile <> 0) Then
+    EmitErrStringStore Unit, State, HelpFile, Unit.Nodes(HelpFile).FirstChild, CONTEXT_ERR_HELP_FILE, Prefix
+    AddLine State, "  " & Name & ".hasfilep = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_HELP_FILE)
+    AddLine State, "  store i8 1, ptr " & Name & ".hasfilep"
+  End If
+  If (HelpContext <> 0) Then
+    EmitCutTo State, Name & ".context", State.Values(Unit.Nodes(HelpContext).FirstChild), CarryOf(Unit, Unit.Nodes(HelpContext).FirstChild), 32
+    AddLine State, "  " & Name & ".contextp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HELP_CONTEXT)
+    AddLine State, "  store i32 " & Name & ".context, ptr " & Name & ".contextp"
   End If
   AddLine State, "  store i32 " & Name & ".number, ptr %ctx"
   AddLine State, "  " & Name & ".flag = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_WAS_ERROR)
@@ -5122,6 +5271,10 @@ Private Sub EmitStringFunction(Unit As SourceUnit, State As EmitState, ByVal Nod
       EmitCharacterRead Unit, State, Node, Prefix
       Exit Sub
     End If
+  End If
+  If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_ERR_SOURCE) Or (Unit.Nodes(Node).Extra = STRING_FUNCTION_ERR_HELP_FILE)) Then
+    EmitErrSourceText Unit, State, Node, Prefix
+    Exit Sub
   End If
   If ((Unit.Nodes(Node).Extra = STRING_FUNCTION_ERR_TEXT) Or (Unit.Nodes(Node).Extra = STRING_FUNCTION_LAST_ERROR_TEXT)) Then
     EmitErrText Unit, State, Node, Prefix
@@ -7216,7 +7369,8 @@ Private Sub EmitLastErrorRoutines(State As EmitState)
 End Sub
 
 'Writes @ube.seterror(ctx, number) for EmitSetError: Err's number, WasError's flag set, no description of the
-'program's own. Never inlined, and cold: it is called only on the way to an error.
+'program's own, the program's name as the source, no help (EmitRunTimeSource). Never inlined, and cold: it is
+'called only on the way to an error.
 Private Sub EmitSetErrorRoutine(State As EmitState)
   AddLine State, ""
   AddLine State, "define internal void @ube.seterror(ptr %ctx, i32 %number) noinline cold nounwind {"
@@ -7226,8 +7380,21 @@ Private Sub EmitSetErrorRoutine(State As EmitState)
   AddLine State, "  store i8 1, ptr %flag"
   AddLine State, "  %text = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_TEXT)
   AddLine State, "  store i8 0, ptr %text"
+  EmitRunTimeSource State, "%"
   AddLine State, "  ret void"
   AddLine State, "}"
+End Sub
+
+'Writes what a run-time error does to Err's source and help (VB6, measured 2026-12-18: it replaces what the
+'program gave): the source is the program's name, the help file "" and the help context 0 (owner, 2026-12-18).
+'The Strings stay where they are until a new one replaces them. Name: the start of the IR names used.
+Private Sub EmitRunTimeSource(State As EmitState, ByVal Name As String)
+  AddLine State, "  " & Name & "srckindp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_SOURCE_KIND)
+  AddLine State, "  store i8 " & CStr(ERR_SOURCE_PROGRAM) & ", ptr " & Name & "srckindp"
+  AddLine State, "  " & Name & "hashelpp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_HELP_FILE)
+  AddLine State, "  store i8 0, ptr " & Name & "hashelpp"
+  AddLine State, "  " & Name & "helpctxp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HELP_CONTEXT)
+  AddLine State, "  store i32 0, ptr " & Name & "helpctxp"
 End Sub
 
 'Writes the save of the program's Err (its number, WasError's flag, whether it has a description of its own)
@@ -7243,6 +7410,13 @@ Private Function EmitSaveError(State As EmitState) As String
   AddLine State, "  " & Name & ".errwas = load i8, ptr " & Name & ".errwasp"
   AddLine State, "  " & Name & ".errtextp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_TEXT)
   AddLine State, "  " & Name & ".errtext = load i8, ptr " & Name & ".errtextp"
+  'The source's kind, whether there is a help file, and the help context (the Strings stay where they are).
+  AddLine State, "  " & Name & ".srckindp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_SOURCE_KIND)
+  AddLine State, "  " & Name & ".srckind = load i8, ptr " & Name & ".srckindp"
+  AddLine State, "  " & Name & ".hashelpp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_HELP_FILE)
+  AddLine State, "  " & Name & ".hashelp = load i8, ptr " & Name & ".hashelpp"
+  AddLine State, "  " & Name & ".helpctxp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HELP_CONTEXT)
+  AddLine State, "  " & Name & ".helpctx = load i32, ptr " & Name & ".helpctxp"
   EmitSaveError = Name
 End Function
 
@@ -7251,9 +7425,14 @@ Private Sub EmitRestoreError(State As EmitState, ByVal Name As String)
   AddLine State, "  store i32 " & Name & ".errnumber, ptr %ctx"
   AddLine State, "  store i8 " & Name & ".errwas, ptr " & Name & ".errwasp"
   AddLine State, "  store i8 " & Name & ".errtext, ptr " & Name & ".errtextp"
+  AddLine State, "  store i8 " & Name & ".srckind, ptr " & Name & ".srckindp"
+  AddLine State, "  store i8 " & Name & ".hashelp, ptr " & Name & ".hashelpp"
+  AddLine State, "  store i32 " & Name & ".helpctx, ptr " & Name & ".helpctxp"
 End Sub
 
-'Clears Err, WasError's flag and a description of the program's own (Err.Clear, On Error).
+'Clears Err, WasError's flag, a description of the program's own, the source and the help (Err.Clear, On
+'Error, Resume; VB6, measured 2026-12-18). The Strings of the source and help file stay until a new one replaces
+'them or the thread ends.
 Private Sub EmitClearError(State As EmitState)
   Dim Flag As String
 
@@ -7263,6 +7442,12 @@ Private Sub EmitClearError(State As EmitState)
   AddLine State, "  store i8 0, ptr " & Flag
   AddLine State, "  " & Flag & ".text = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_TEXT)
   AddLine State, "  store i8 0, ptr " & Flag & ".text"
+  AddLine State, "  " & Flag & ".srckindp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_SOURCE_KIND)
+  AddLine State, "  store i8 " & CStr(ERR_SOURCE_NONE) & ", ptr " & Flag & ".srckindp"
+  AddLine State, "  " & Flag & ".hashelpp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_HELP_FILE)
+  AddLine State, "  store i8 0, ptr " & Flag & ".hashelpp"
+  AddLine State, "  " & Flag & ".helpctxp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HELP_CONTEXT)
+  AddLine State, "  store i32 0, ptr " & Flag & ".helpctxp"
 End Sub
 
 'Keeps a description of the program's own only while Err's number stays the same (owner, 2026-12-10: kept
@@ -7298,10 +7483,42 @@ Private Sub EmitErrTextStore(Unit As SourceUnit, State As EmitState, ByVal Holde
   AddLine State, "  notail call void @ube.errtext.drop(ptr %ctx, i64 " & Name & ".old, ptr " & State.FreeName & ")"
 End Sub
 
-'Writes Err.Description = <value> (NODE_ERR_TEXT_SET) as the statement whose block is Prefix.
+'Stores a source or help file the program gives (Value: its top node, worked out; Holder: the node whose Size
+'says a number becomes a String) at Place in the context (CONTEXT_ERR_SOURCE, CONTEXT_ERR_HELP_FILE): a copy of
+'its own goes there, and the String there before is freed. The caller sets the kind or flag.
+Private Sub EmitErrStringStore(Unit As SourceUnit, State As EmitState, ByVal Holder As Long, ByVal Value As Long, ByVal Place As Long, ByVal Prefix As String)
+  Dim Text As String
+  Dim Name As String
+
+  If (Len(State.FreeName) = 0) Then State.FreeName = CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfree"), False)
+  Text = OwnedString(Unit, State, Holder, Value, Prefix)
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".textp = getelementptr i8, ptr %ctx, i64 " & CStr(Place)
+  AddLine State, "  " & Name & ".old = load i64, ptr " & Name & ".textp"
+  AddLine State, "  store i64 " & Text & ", ptr " & Name & ".textp"
+  AddLine State, "  notail call void @ube.string.free(ptr %ctx, i64 " & Name & ".old, ptr " & State.FreeName & ")"
+End Sub
+
+'Writes Err.Description, Err.Source or Err.HelpFile = <value> (NODE_ERR_TEXT_SET; Link: its ERR_MEMBER_ value)
+'as the statement whose block is Prefix. A source given so stays for later errors as one Err.Raise gives does.
 Private Sub EmitErrTextSet(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
+  Dim Name As String
+
   EmitExpression Unit, State, Unit.Nodes(Statement).Flags, Unit.Nodes(Statement).Extra, Prefix
-  EmitErrTextStore Unit, State, Statement, Unit.Nodes(Statement).Extra, Prefix
+  Select Case Unit.Nodes(Statement).Link
+    Case ERR_MEMBER_SOURCE
+      EmitErrStringStore Unit, State, Statement, Unit.Nodes(Statement).Extra, CONTEXT_ERR_SOURCE, Prefix
+      Name = NewTemp(State)
+      AddLine State, "  " & Name & ".kindp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_SOURCE_KIND)
+      AddLine State, "  store i8 " & CStr(ERR_SOURCE_OWN) & ", ptr " & Name & ".kindp"
+    Case ERR_MEMBER_HELP_FILE
+      EmitErrStringStore Unit, State, Statement, Unit.Nodes(Statement).Extra, CONTEXT_ERR_HELP_FILE, Prefix
+      Name = NewTemp(State)
+      AddLine State, "  " & Name & ".hasp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_HELP_FILE)
+      AddLine State, "  store i8 1, ptr " & Name & ".hasp"
+    Case Else
+      EmitErrTextStore Unit, State, Statement, Unit.Nodes(Statement).Extra, Prefix
+  End Select
   AddLine State, "  br label %" & Prefix & ".end"
   EmitErrorExits State, Prefix, Prefix & ".end"
   AddLine State, Prefix & ".end:"
@@ -7354,9 +7571,50 @@ Private Sub EmitErrText(Unit As SourceUnit, State As EmitState, ByVal Node As Lo
   State.Values(Node) = Name
 End Sub
 
+'Writes Err.Source or Err.HelpFile as a value (Node: its NODE_STRING_FUNCTION): a copy of the source or help
+'file the program gave, the program's name for a source it did not give, else "". The new String goes into
+'the node's temporary slot (%c<node>).
+Private Sub EmitErrSourceText(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Prefix As String)
+  Dim Name As String
+  Dim Text As String
+  Dim Slot As String
+
+  Slot = "%c" & CStr(Node)
+  AddTempSlot State, Slot
+  Name = NewTemp(State)
+  If (Unit.Nodes(Node).Extra = STRING_FUNCTION_ERR_SOURCE) Then
+    AddLine State, "  " & Name & ".kindp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_SOURCE_KIND)
+    AddLine State, "  " & Name & ".kind = load i8, ptr " & Name & ".kindp"
+    AddLine State, "  " & Name & ".textp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_SOURCE)
+    AddLine State, "  " & Name & ".text = load i64, ptr " & Name & ".textp"
+    AddLine State, "  " & Name & ".own = icmp eq i8 " & Name & ".kind, " & CStr(ERR_SOURCE_OWN)
+    AddLine State, "  " & Name & ".mine = select i1 " & Name & ".own, i64 " & Name & ".text, i64 0"
+    Text = Name & ".mine"
+    If (Len(ProgramName) > 0) Then
+      AddLine State, "  " & Name & ".namep = getelementptr i8, ptr @ube.program.name, i64 8"
+      AddLine State, "  " & Name & ".name = ptrtoint ptr " & Name & ".namep to i64"
+      AddLine State, "  " & Name & ".named = icmp eq i8 " & Name & ".kind, " & CStr(ERR_SOURCE_PROGRAM)
+      AddLine State, "  " & Name & ".from = select i1 " & Name & ".named, i64 " & Name & ".name, i64 " & Name & ".mine"
+      Text = Name & ".from"
+    End If
+  Else
+    AddLine State, "  " & Name & ".hasp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_HELP_FILE)
+    AddLine State, "  " & Name & ".has = load i8, ptr " & Name & ".hasp"
+    AddLine State, "  " & Name & ".textp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HELP_FILE)
+    AddLine State, "  " & Name & ".text = load i64, ptr " & Name & ".textp"
+    AddLine State, "  " & Name & ".own = icmp ne i8 " & Name & ".has, 0"
+    AddLine State, "  " & Name & ".mine = select i1 " & Name & ".own, i64 " & Name & ".text, i64 0"
+    Text = Name & ".mine"
+  End If
+  Text = EmitStringCall(Unit, State, "stringcopy", "i64 " & Text, Prefix)
+  AddLine State, "  store i64 " & Text & ", ptr " & Slot
+  State.Values(Node) = Text
+End Sub
+
 'Writes Err = <value> (also Err.Number =) as the statement whose block is Prefix: the value must fit a Long
 '(else error 6, which Err then holds). Setting it to 0 clears WasError too; another number is no error, so
-'WasError stays as it is.
+'WasError stays as it is. With Link ERR_MEMBER_HELP_CONTEXT it is Err.HelpContext = <value>, which changes only
+'the help context.
 Private Sub EmitErrSet(Unit As SourceUnit, State As EmitState, ByVal Statement As Long, ByVal Prefix As String)
   Dim Value As String
   Dim Name As String
@@ -7367,6 +7625,14 @@ Private Sub EmitErrSet(Unit As SourceUnit, State As EmitState, ByVal Statement A
   AddLine State, "  br i1 " & EmitFitsTest(State, Name, Value, CarryOf(Unit, Unit.Nodes(Statement).Extra), TYPE_LONG) & ", label %" & Prefix & ".store, label %" & Prefix & ".overflow"
   AddLine State, Prefix & ".store:"
   EmitCutTo State, Name & ".value", Value, CarryOf(Unit, Unit.Nodes(Statement).Extra), 32
+  If (Unit.Nodes(Statement).Link = ERR_MEMBER_HELP_CONTEXT) Then
+    AddLine State, "  " & Name & ".contextp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HELP_CONTEXT)
+    AddLine State, "  store i32 " & Name & ".value, ptr " & Name & ".contextp"
+    AddLine State, "  br label %" & Prefix & ".end"
+    EmitErrorExits State, Prefix, Prefix & ".end"
+    AddLine State, Prefix & ".end:"
+    Exit Sub
+  End If
   EmitKeepErrText State, Name & ".value"
   AddLine State, "  store i32 " & Name & ".value, ptr %ctx"
   AddLine State, "  " & Name & ".flagp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_WAS_ERROR)
@@ -8719,8 +8985,13 @@ Private Sub EmitExpressionPart(Unit As SourceUnit, State As EmitState, ByVal Fir
         AddLine State, "  " & Operation & ".wide = sext i32 " & Operation & " to i64"
         State.Values(Node) = Operation & ".wide"
       Case NODE_LAST_DLL_ERROR
+        'Err.LastDllError, or Err.HelpContext (Extra: its place).
         Operation = NewTemp(State)
-        AddLine State, "  " & Operation & ".p = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_DLL_ERROR)
+        If (Unit.Nodes(Node).Extra = CONTEXT_ERR_HELP_CONTEXT) Then
+          AddLine State, "  " & Operation & ".p = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HELP_CONTEXT)
+        Else
+          AddLine State, "  " & Operation & ".p = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_LAST_DLL_ERROR)
+        End If
         AddLine State, "  " & Operation & " = load i32, ptr " & Operation & ".p"
         AddLine State, "  " & Operation & ".wide = sext i32 " & Operation & " to i64"
         State.Values(Node) = Operation & ".wide"
@@ -12288,6 +12559,7 @@ Private Sub EmitLateRoutine(State As EmitState)
   AddLine State, "  store i8 1, ptr %wasp"
   AddLine State, "  %textp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_ERR_HAS_TEXT)
   AddLine State, "  store i8 0, ptr %textp"
+  EmitRunTimeSource State, "%fail."
   AddLine State, "  %raisingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
   AddLine State, "  store i8 1, ptr %raisingp"
   AddLine State, "  ret void"
