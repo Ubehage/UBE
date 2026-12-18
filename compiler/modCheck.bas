@@ -3503,6 +3503,96 @@ Private Function IsProcedure(Unit As SourceUnit, ByVal Node As Long) As Boolean
   IsProcedure = ((Unit.Nodes(Node).Kind = NODE_SUB) Or (Unit.Nodes(Node).Kind = NODE_FUNCTION))
 End Function
 
+'Checks one variable a procedure declares (Statement: its NODE_DIM, written as a Dim or made from a ReDim:
+'DeclareReDimArray) and adds it to the procedure's names; finds the library's routines it needs. Returns False
+'after recording an error.
+Private Function CheckLocalDim(Unit As SourceUnit, Scope As NameScope, ByVal Procedure As Long, ByVal Statement As Long) As Boolean
+  If Not CheckDim(Unit, Scope.Locals, Procedure, Statement) Then Exit Function
+  If Not CheckFunctionName(Unit, Scope, Procedure, Statement) Then Exit Function
+  If (Unit.Nodes(Statement).Flags = TYPE_STRING) Then
+    'Its characters are given back when the procedure ends.
+    If Not RequireStrings(Unit, Scope, Unit.Nodes(Statement).Extra) Then Exit Function
+  ElseIf (Unit.Nodes(Statement).Flags = TYPE_RECORD) Then
+    'So are those of a record's Strings (also a parameter's or a Function's record: copied, freed).
+    If RecordHasStrings(Unit, Unit.Nodes(Statement).Record) Then
+      If Not RequireStrings(Unit, Scope, Unit.Nodes(Statement).Extra) Then Exit Function
+    End If
+    'A ByRef Variant parameter that may hold a variable passed itself (EmitLinkedStore).
+    If IsLinkedParameter(Unit, Statement) Then
+      If ((FindLibraryProcedure(Unit, "variants", "variantloadlinked") = 0) Or (FindLibraryProcedure(Unit, "variants", "variantstorelinked") = 0) Or _
+          (FindLibraryProcedure(Unit, "variants", "variantreadlinked") = 0) Or (FindLibraryProcedure(Unit, "variants", "variantmidlinked") = 0)) Then
+        SetErrorAt Unit, Unit.Nodes(Statement).Token, "A ByRef Variant parameter needs VariantLoadLinked, VariantReadLinked, VariantStoreLinked and VariantMidLinked in the module " & _
+          "Variants of UBE's library, and the library has none or an older one. Use the library that comes with this version of UBE."
+        Exit Function
+      End If
+    ElseIf IsLinkedParamArray(Unit, Statement) Then
+      'A ParamArray whose elements may be variables passed themselves (EmitLinkedArgument).
+      If ((FindLibraryProcedure(Unit, "variants", "variantloadlinked") = 0) Or (FindLibraryProcedure(Unit, "variants", "variantstorelinked") = 0) Or _
+          (FindLibraryProcedure(Unit, "variants", "variantreadlinked") = 0) Or (FindLibraryProcedure(Unit, "variants", "variantmidlinked") = 0) Or _
+          (FindLibraryProcedure(Unit, "variants", "variantpasslink") = 0) Or (FindLibraryProcedure(Unit, "variants", "variantitemheld") = 0) Or _
+          (FindLibraryProcedure(Unit, "variants", "variantmidheld") = 0) Or (FindLibraryProcedure(Unit, "variants", "variantmiddone") = 0)) Then
+        SetErrorAt Unit, Unit.Nodes(Statement).Token, "A ParamArray needs VariantLoadLinked, VariantReadLinked, VariantStoreLinked, VariantMidLinked, VariantPassLink, VariantItemHeld, " & _
+          "VariantMidHeld and VariantMidDone in the module Variants of UBE's library, and the library has none or an older one. Use the library that comes with this version of UBE."
+        Exit Function
+      End If
+    End If
+  End If
+  If (Unit.Nodes(Statement).Bounds > 0) Then
+    If Not EvaluateBounds(Unit, Scope, Statement) Then Exit Function
+    If (Unit.Nodes(Statement).Size = 0) Then
+      'Only a module's arrays can wait for another module's constants; theirs are all known by now.
+      SetErrorAt Unit, Unit.Nodes(Statement).Token, "The bounds of " & TokenText(Unit, Unit.Nodes(Statement).Token) & " cannot be worked out."
+      Exit Function
+    End If
+  End If
+  CheckLocalDim = True
+End Function
+
+'Makes the node ParseReDim reserved before a ReDim (Node: its NODE_REDIM, of a name no variable has there) the
+'Dim of a new local dynamic array, as VB6 declares one (measured 2026-12-18, also with Option Explicit): of the
+'type after As, else of the type character on the name (ReDim A%(3): Integer), else Variant; Static in a Static
+'procedure. It keeps the ReDim as Holder, which fixes its number of dimensions (IsReDimDeclared). Returns the
+'Dim, or 0 when the ReDim has none reserved (ReDim Preserve, R.V(3)) or after recording an error.
+Private Function DeclareReDimArray(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long) As Long
+  Dim Declaration As Long
+  Dim Token As Long
+  Dim TypeCode As Long
+  Dim Title As String
+
+  Declaration = (Node - 1)
+  If (Declaration < 1) Then Exit Function
+  If (Unit.Nodes(Declaration).Kind <> NODE_UNUSED) Then Exit Function
+  If (Unit.Nodes(Declaration).Holder <> Node) Then Exit Function
+  Token = Unit.Nodes(Node).Token
+  If (Unit.Nodes(Declaration).Extra = 0) Then
+    TypeCode = TypeCharacterType(Unit, Token)
+    If (TypeCode <> TYPE_NONE) Then
+      Title = TypeTitle(TypeCode, False)
+      ConfirmTypeCharacter Unit, Token
+    Else
+      Title = "Variant"
+    End If
+    Unit.Nodes(Declaration).Extra = AddNameToken(Unit, Title, Unit.Tokens(Token).Line, Unit.Tokens(Token).Column)
+  End If
+  If (Unit.Nodes(Declaration).Flags = 1) Then Unit.Nodes(Declaration).Link = VARIABLE_STATIC
+  Unit.Nodes(Declaration).Flags = 0
+  Unit.Nodes(Declaration).Kind = NODE_DIM
+  Unit.Nodes(Declaration).Bounds = DYNAMIC_BOUNDS
+  Unit.Nodes(Declaration).Size = 8
+  If Not CheckLocalDim(Unit, Scope, Scope.Procedure, Declaration) Then Exit Function
+  DeclareReDimArray = Declaration
+End Function
+
+'Tells whether an array's Dim (Found) was made from a ReDim (DeclareReDimArray): its Holder is that ReDim.
+Private Function IsReDimDeclared(Unit As SourceUnit, ByVal Found As Long) As Boolean
+  Dim Holder As Long
+
+  If (Unit.Nodes(Found).Kind <> NODE_DIM) Then Exit Function
+  Holder = Unit.Nodes(Found).Holder
+  If (Holder <> (Found + 1)) Then Exit Function
+  IsReDimDeclared = (Unit.Nodes(Holder).Kind = NODE_REDIM)
+End Function
+
 'Checks a procedure's statements in the order of the source, those inside blocks included (a Dim inside an
 'If counts from there on, as in VB6). Returns False after recording an error.
 Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Procedure As Long) As Boolean
@@ -3520,44 +3610,7 @@ Private Function CheckProcedure(Unit As SourceUnit, Scope As NameScope, ByVal Pr
       Case NODE_DIM
         'A With's place for a Function's record has no name (CheckWith).
         If (Unit.Nodes(Unit.Nodes(Statement).Parent).Kind <> NODE_WITH) Then
-          If Not CheckDim(Unit, Scope.Locals, Procedure, Statement) Then Exit Function
-          If Not CheckFunctionName(Unit, Scope, Procedure, Statement) Then Exit Function
-          If (Unit.Nodes(Statement).Flags = TYPE_STRING) Then
-            'Its characters are given back when the procedure ends.
-            If Not RequireStrings(Unit, Scope, Unit.Nodes(Statement).Extra) Then Exit Function
-          ElseIf (Unit.Nodes(Statement).Flags = TYPE_RECORD) Then
-            'So are those of a record's Strings (also a parameter's or a Function's record: copied, freed).
-            If RecordHasStrings(Unit, Unit.Nodes(Statement).Record) Then
-              If Not RequireStrings(Unit, Scope, Unit.Nodes(Statement).Extra) Then Exit Function
-            End If
-            'A ByRef Variant parameter that may hold a variable passed itself (EmitLinkedStore).
-            If IsLinkedParameter(Unit, Statement) Then
-              If ((FindLibraryProcedure(Unit, "variants", "variantloadlinked") = 0) Or (FindLibraryProcedure(Unit, "variants", "variantstorelinked") = 0) Or _
-                  (FindLibraryProcedure(Unit, "variants", "variantreadlinked") = 0) Or (FindLibraryProcedure(Unit, "variants", "variantmidlinked") = 0)) Then
-                SetErrorAt Unit, Unit.Nodes(Statement).Token, "A ByRef Variant parameter needs VariantLoadLinked, VariantReadLinked, VariantStoreLinked and VariantMidLinked in the module " & _
-                  "Variants of UBE's library, and the library has none or an older one. Use the library that comes with this version of UBE."
-                Exit Function
-              End If
-            ElseIf IsLinkedParamArray(Unit, Statement) Then
-              'A ParamArray whose elements may be variables passed themselves (EmitLinkedArgument).
-              If ((FindLibraryProcedure(Unit, "variants", "variantloadlinked") = 0) Or (FindLibraryProcedure(Unit, "variants", "variantstorelinked") = 0) Or _
-                  (FindLibraryProcedure(Unit, "variants", "variantreadlinked") = 0) Or (FindLibraryProcedure(Unit, "variants", "variantmidlinked") = 0) Or _
-                  (FindLibraryProcedure(Unit, "variants", "variantpasslink") = 0) Or (FindLibraryProcedure(Unit, "variants", "variantitemheld") = 0) Or _
-                  (FindLibraryProcedure(Unit, "variants", "variantmidheld") = 0) Or (FindLibraryProcedure(Unit, "variants", "variantmiddone") = 0)) Then
-                SetErrorAt Unit, Unit.Nodes(Statement).Token, "A ParamArray needs VariantLoadLinked, VariantReadLinked, VariantStoreLinked, VariantMidLinked, VariantPassLink, VariantItemHeld, " & _
-                  "VariantMidHeld and VariantMidDone in the module Variants of UBE's library, and the library has none or an older one. Use the library that comes with this version of UBE."
-                Exit Function
-              End If
-            End If
-          End If
-          If (Unit.Nodes(Statement).Bounds > 0) Then
-            If Not EvaluateBounds(Unit, Scope, Statement) Then Exit Function
-            If (Unit.Nodes(Statement).Size = 0) Then
-              'Only a module's arrays can wait for another module's constants; theirs are all known by now.
-              SetErrorAt Unit, Unit.Nodes(Statement).Token, "The bounds of " & TokenText(Unit, Unit.Nodes(Statement).Token) & " cannot be worked out."
-              Exit Function
-            End If
-          End If
+          If Not CheckLocalDim(Unit, Scope, Procedure, Statement) Then Exit Function
         End If
       Case NODE_WITH
         If Not CheckWith(Unit, Scope, Statement) Then Exit Function
@@ -10754,8 +10807,8 @@ End Function
 'Finds the array of a ReDim or Erase (Node: its Token is the name, Qualifier the first token before it: a
 'module's or a record's name, or a With's hidden name): returns its Dim (a Type's member for an array in a record) and
 'sets the node's Link to the variable (or With place), Member and Offset as for a name (ArrayOf), or returns 0
-'after recording an error. A ReDim with As of a name that is not declared would declare a new local array in
-'VB6 (measured 2026-12-09, also with Option Explicit): not supported yet. An array in a record that an element
+'after recording an error. A ReDim of a name that no variable has there declares a new local array, as in VB6
+'(DeclareReDimArray). An array in a record that an element
 'gives (Index: the reference's top, X(2).Arr) is checked as a value is, from the node after Node, the whole array
 'allowed there; Member is then its Dim, Link 0.
 Private Function FindArrayStatement(Unit As SourceUnit, Scope As NameScope, ByVal Node As Long, ByVal Statement As String) As Long
@@ -10788,13 +10841,13 @@ Private Function FindArrayStatement(Unit As SourceUnit, Scope As NameScope, ByVa
     Found = FindVariable(Unit, Scope, Token)
     If HasError(Unit) Then Exit Function
     If (Found = 0) Then
-      If (Unit.Nodes(Node).Kind = NODE_REDIM) And (Unit.Nodes(Node).Extra <> 0) And (Unit.Nodes(Node).Flags = 0) Then
-        SetErrorAt Unit, Token, "ReDim that declares a new array (" & TokenText(Unit, Token) & ") is not supported yet; declare it first with Dim " & _
-          TokenText(Unit, Token) & "() As " & TokenText(Unit, Unit.Nodes(Node).Extra) & "."
+      'ReDim of a name no variable has here declares it (DeclareReDimArray).
+      If (Unit.Nodes(Node).Kind = NODE_REDIM) Then Found = DeclareReDimArray(Unit, Scope, Node)
+      If HasError(Unit) Then Exit Function
+      If (Found = 0) Then
+        Call FindName(Unit, Scope, Token)
         Exit Function
       End If
-      Call FindName(Unit, Scope, Token)
-      Exit Function
     End If
   End If
   If (Held = 0) Then Unit.Nodes(Node).Link = Found
@@ -10843,6 +10896,16 @@ Private Function CheckReDim(Unit As SourceUnit, Scope As NameScope, ByVal Node A
       "can be given new ones (VB6: Array already dimensioned)."
     Exit Function
   End If
+  If IsReDimDeclared(Unit, Found) Then
+    'The ReDim that declared it fixed its number of dimensions (VB6, measured 2026-12-18; after Dim A() any
+    'number may follow).
+    If (DimensionCount(Unit, Node) <> DimensionCount(Unit, Unit.Nodes(Found).Holder)) Then
+      SetErrorAt Unit, Token, TokenText(Unit, Token) & " was declared by its ReDim on line " & CStr(Unit.Tokens(Unit.Nodes(Unit.Nodes(Found).Holder).Token).Line) & _
+        " with " & DimensionsText(Unit, Unit.Nodes(Found).Holder) & "; another ReDim cannot change that. Declare it with Dim " & TokenText(Unit, Token) & _
+        "() to change its dimensions (VB6: Wrong number of dimensions)."
+      Exit Function
+    End If
+  End If
   If (Unit.Nodes(Node).Extra <> 0) Then
     TypeCode = TypeFromName(TokenFolded(Unit, Unit.Nodes(Node).Extra))
     If (TypeCode = TYPE_NONE) Then
@@ -10860,7 +10923,7 @@ Private Function CheckReDim(Unit As SourceUnit, Scope As NameScope, ByVal Node A
     End If
     If Not Same Then
       SetErrorAt Unit, Unit.Nodes(Node).Extra, "ReDim cannot change the type of " & TokenText(Unit, Token) & "'s elements: it is an array of " & _
-        TypeTitle(Unit.Nodes(Found).Flags, False) & " (VB6: Can't change data types of array elements)."
+        ElementTitle(Unit, Found) & " (VB6: Can't change data types of array elements)."
       Exit Function
     End If
   End If

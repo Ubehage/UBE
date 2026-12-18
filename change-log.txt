@@ -1,5 +1,22 @@
 UBE: list of changes, newest first.
 
+- **0.0.257** (2026-12-18): `ReDim Q(3) As Long` declares a new array, as VB6 does (WORK-MISSED section 3,
+  item 9; VB6 measured 2026-12-18).
+  - A ReDim of a name that no variable has there declares a local dynamic array, also with Option Explicit:
+    of the type after As, else of the type character on the name (`ReDim A%(3)`: Integer), else Variant. It is
+    known from that line on, also when the ReDim is inside an If that does not run (then UBound is error 9);
+    a later ReDim keeps its type, `ReDim Preserve` keeps its elements, each call gets a new one, and in a Static
+    procedure it is Static (a field of each object in a class).
+  - As in VB6: `ReDim Preserve` of a new name, a use before the ReDim's line and a `Dim` of the name after it
+    are refused; a later ReDim with another type is refused, and so is one with another number of dimensions
+    (after `Dim Q()` any number may still follow). A Function's name stays refused for it, as for a Dim (only a
+    function may have a function's name; VB6 hides the Function there).
+  - Fixed: "ReDim cannot change the type of V's elements: it is an array of" ended without the type for an
+    array of Variants; it names Variant now (also a record's Type or a class).
+  - Cases: redim-declares, redim-declares-class-static (VB6's output), redim-declares-memory and the refused
+    forms (redim-declares-preserve, -use-before, -dimensions, -type, -duplicate, -function-name), and
+    redim-type-message-variant.
+
 - **0.0.256** (2026-12-18): a store into a Variant element works out the value first, as VB6 does (WORK-MISSED
   section 3, item 24; owner, 2026-12-18: like VB6).
   - `VA(Bump(1)) = Bump(2)` with VA an array of Variants (also two dimensions), `R.VA(I) = X`, `T(I).V = X`

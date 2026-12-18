@@ -3400,12 +3400,14 @@ End Sub
 
 'Parses ReDim [Preserve] <name>(<bounds>) [As <type>], ...: one NODE_REDIM for each array, its bounds parsed
 'as a Dim's (ParseBounds) and worked out when it runs. The name may have a module's name or records before it
-'(R.V), or start with a With's dot (.V).
+'(R.V), or start with a With's dot (.V). An array named alone without Preserve gets a declaration reserved
+'before it (ReserveReDimDeclaration).
 Private Sub ParseReDim(Unit As SourceUnit, ByVal Container As Long)
   Dim Keeps As Boolean
   Dim Token As Long
   Dim Last As Long
   Dim Node As Long
+  Dim Declaration As Long
 
   Call TakeToken(Unit)
   If TokenIs(Unit, Unit.Cursor, "preserve") Then
@@ -3414,8 +3416,11 @@ Private Sub ParseReDim(Unit As SourceUnit, ByVal Container As Long)
   End If
   Do
     Token = Unit.Cursor
+    Declaration = 0
+    If Not Keeps Then Declaration = ReserveReDimDeclaration(Unit, Container)
     Node = ParseArrayName(Unit, NODE_REDIM, "ReDim", Container)
     If (Node = 0) Then Exit Sub
+    If (Declaration <> 0) Then Unit.Nodes(Declaration).Holder = Node
     Last = Unit.Nodes(Node).Token
     If Keeps Then Unit.Nodes(Node).Flags = 1
     Unit.Cursor = (Last + 1)
@@ -3438,10 +3443,38 @@ Private Sub ParseReDim(Unit As SourceUnit, ByVal Container As Long)
       Unit.Nodes(Node).Extra = Unit.Cursor
       Call TakeToken(Unit)
     End If
+    If (Declaration <> 0) Then
+      Unit.Nodes(Declaration).Extra = Unit.Nodes(Node).Extra
+      Unit.Nodes(Declaration).MadeAtUse = Unit.Nodes(Node).MadeAtUse
+    End If
     If Not SymbolIs(Unit, Unit.Cursor, ",") Then Exit Do
     Call TakeToken(Unit)
   Loop
 End Sub
+
+'Reserves, before the array of a ReDim (the cursor on its name), the Dim that declares it when no variable of
+'that name is known there (VB6, measured 2026-12-18: ReDim Q(3) As Long declares a local dynamic array, also
+'with Option Explicit; ReDim Preserve does not). Only an array named alone gets one: Q(...), not R.V(...),
+'.V(...) or X(2).V(...). The node is a NODE_UNUSED child of Container (Holder: the NODE_REDIM, set by
+'ParseReDim; Extra and MadeAtUse: the ReDim's type after As; Flags 1 in a Static procedure); the checks make
+'it the NODE_DIM (DeclareReDimArray) or leave it unused. Returns the node, or 0 for none.
+Private Function ReserveReDimDeclaration(Unit As SourceUnit, ByVal Container As Long) As Long
+  Dim Token As Long
+  Dim Closing As Long
+  Dim Node As Long
+
+  Token = Unit.Cursor
+  If (Unit.Tokens(Token).Kind <> TOKEN_NAME) Then Exit Function
+  If (Unit.Tokens(Token).Length = 0) Then Exit Function
+  If TokenIsKeyword(Unit, Token) Then Exit Function
+  If Not SymbolIs(Unit, (Token + 1), "(") Then Exit Function
+  Closing = ClosingParenthesis(Unit, (Token + 1))
+  If (Closing = 0) Then Exit Function
+  If SymbolIs(Unit, (Closing + 1), ".") Then Exit Function
+  Node = AddNode(Unit, NODE_UNUSED, Token, Container)
+  If (Unit.InStaticProcedure <> 0) Then Unit.Nodes(Node).Flags = 1
+  ReserveReDimDeclaration = Node
+End Function
 
 'Parses Erase <name>, ...: one NODE_ERASE for each array (names as for ReDim).
 Private Sub ParseErase(Unit As SourceUnit, ByVal Container As Long)

@@ -1,4 +1,4 @@
-# VB6 lets ReDim declare a new local array (measured 2026-12-09, also with Option Explicit); not supported yet.
-compiler-exit = 1
-message = {source}(2,9): error:
-message = not supported yet
+# ReDim declares a new local array (VB6, measured 2026-12-09 and 2026-12-18, also with Option Explicit);
+# refused until 0.0.257. Main gives 0 when X has the bounds and value it was given.
+compiler-exit = 0
+program-exit = 0
