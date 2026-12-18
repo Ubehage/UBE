@@ -1,5 +1,10 @@
 UBE: list of changes, newest first.
 
+- **0.0.250** (2026-12-18): `Abs`, `Fix` and `Int` of a whole number keep its type (found with 0.0.249).
+  - `X = Abs(I)` with I an Integer gave a Variant holding a LongLong, `TypeName(Abs(I))` "LongLong"; VB6 gives the
+    argument's type (measured: Byte, Integer, Long; a Boolean an Integer), and so does UBE now. A result that does
+    not fit that type becomes the next larger one (`Abs(CInt(-32768))` a Long 32768, where VB6 gives error 6).
+
 - **0.0.249** (2026-12-18): the default of an Optional parameter may call the built-in functions VB6 lets it
   call, and constants keep the types VB6 gives them (WORK-MISSED section 3, item 17).
   - A default may call Abs, CBool, CByte, CCur, CDate, CDbl, CInt, CLng, CSng, CStr, CVar, Fix, Int and Sgn
