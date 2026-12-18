@@ -2485,21 +2485,19 @@ Private Sub ParseAsm(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Bloc
   Dim Labels As String
   Dim Top As Long
   Dim Start As Long
+  Dim Body As Long
 
   AsmToken = Unit.Cursor
-  If (Unit.Tokens(AsmToken + 1).Kind <> TOKEN_END_OF_LINE) Then
-    Token = 0
-  ElseIf (AsmToken = 1) Then
-    Token = 1
-  ElseIf (Unit.Tokens(AsmToken - 1).Kind = TOKEN_END_OF_LINE) Then
-    Token = 1
+  If (AsmToken > 1) Then
+    If (Unit.Tokens(AsmToken - 1).Kind <> TOKEN_END_OF_LINE) Then
+      SetErrorAt Unit, AsmToken, "Asm starts a line of its own (Uses or SaveAll may follow it there); its instructions follow on the lines after it, up to End Asm on a line of its own."
+      Exit Sub
+    End If
   End If
-  If (Token = 0) Then
-    SetErrorAt Unit, AsmToken, "Asm stands alone on its line; its instructions follow on the lines after it, up to End Asm on a line of its own."
-    Exit Sub
-  End If
+  If Not ParseAsmLine(Unit, AsmToken) Then Exit Sub
+  Body = AsmBodyStart(Unit, AsmToken)
   'The block's labels, which its names may use before they are defined.
-  Token = (AsmToken + 2)
+  Token = Body
   Do While Not IsAsmBlockEnd(Unit, Token)
     If (Unit.Tokens(Token).Kind = TOKEN_END_OF_FILE) Then
       SetErrorAt Unit, AsmToken, "This Asm block has no End Asm; End Asm stands on a line of its own after the block's last instruction."
@@ -2511,7 +2509,7 @@ Private Sub ParseAsm(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Bloc
   Last = Token
   Statement = AddNode(Unit, NODE_CALL_STATEMENT, AsmToken, CurrentContainer(Unit, Procedure, Blocks))
   Unit.Nodes(Statement).Flags = (Unit.NodeCount + 1)
-  Token = (AsmToken + 2)
+  Token = Body
   Do While (Token < Last)
     If (Unit.Tokens(Token).Kind <> TOKEN_NAME) Then
       Token = (Token + 1)
@@ -2540,6 +2538,52 @@ Private Sub ParseAsm(Unit As SourceUnit, ByVal Procedure As Long, Blocks As Bloc
   Unit.Cursor = (Last + 2)
   CheckStatementEnd Unit, Blocks
 End Sub
+
+'Checks what follows Asm on its line (T44): nothing; Uses and the registers the block changes besides the system's
+'volatile ones, whole registers separated by commas (modAsm, AsmUsesProblem); or SaveAll alone. Returns False
+'after recording an error.
+Private Function ParseAsmLine(Unit As SourceUnit, ByVal AsmToken As Long) As Boolean
+  Dim Token As Long
+  Dim Problem As String
+
+  Token = (AsmToken + 1)
+  Select Case Unit.Tokens(Token).Kind
+    Case TOKEN_END_OF_LINE, TOKEN_END_OF_FILE
+      ParseAsmLine = True
+      Exit Function
+  End Select
+  If TokenIs(Unit, Token, "saveall") Then
+    If (Unit.Tokens(Token + 1).Kind <> TOKEN_END_OF_LINE) Then
+      SetErrorAt Unit, (Token + 1), "SaveAll stands alone after Asm: it saves every register the block can change, so it names none."
+      Exit Function
+    End If
+    ParseAsmLine = True
+    Exit Function
+  End If
+  If Not TokenIs(Unit, Token, "uses") Then
+    SetErrorAt Unit, Token, "After Asm its line holds nothing, Uses with the registers the block changes (Asm Uses rbx, r12), or SaveAll; the instructions follow on the lines after it."
+    Exit Function
+  End If
+  Do
+    Token = (Token + 1)
+    If (Unit.Tokens(Token).Kind <> TOKEN_NAME) Then
+      SetErrorAt Unit, Token, "After Uses come the registers the block changes, separated by commas (Asm Uses rbx, r12, xmm6)."
+      Exit Function
+    End If
+    Problem = AsmUsesProblem(TokenFolded(Unit, Token), TokenText(Unit, Token))
+    If (Len(Problem) > 0) Then
+      SetErrorAt Unit, Token, Problem
+      Exit Function
+    End If
+    Token = (Token + 1)
+    If (Unit.Tokens(Token).Kind = TOKEN_END_OF_LINE) Then Exit Do
+    If Not SymbolIs(Unit, Token, ",") Then
+      SetErrorAt Unit, Token, "After Uses the registers are separated by commas (Asm Uses rbx, r12, xmm6)."
+      Exit Function
+    End If
+  Loop
+  ParseAsmLine = True
+End Function
 
 'Tells whether End Asm starts at Token, at the start of its line.
 Private Function IsAsmBlockEnd(Unit As SourceUnit, ByVal Token As Long) As Boolean

@@ -1543,7 +1543,7 @@ End Function
 'a time; VB6 does it one at a time too, with repne scasw).
 Private Function StringScanUnit(ByVal Address As LongPtr, ByVal Count As LongLong, ByVal Unit As Long) As LongLong
   Asm
-    mov rsi, Address
+    mov r8, Address
     mov rcx, Count
     movd xmm1, Unit
     punpcklwd xmm1, xmm1
@@ -1554,7 +1554,7 @@ Private Function StringScanUnit(ByVal Address As LongPtr, ByVal Count As LongLon
     sub rdx, rax
     cmp rdx, 8
     jb ScanNarrow
-    movdqu xmm0, [rsi + rax*2]
+    movdqu xmm0, [r8 + rax*2]
     pcmpeqw xmm0, xmm1
     pmovmskb edx, xmm0
     test edx, edx
@@ -1569,7 +1569,7 @@ Private Function StringScanUnit(ByVal Address As LongPtr, ByVal Count As LongLon
   ScanNarrow:
     cmp rax, rcx
     jae ScanNotFound
-    movzx edx, word ptr [rsi + rax*2]
+    movzx edx, word ptr [r8 + rax*2]
     cmp edx, Unit
     je ScanDone
     inc rax

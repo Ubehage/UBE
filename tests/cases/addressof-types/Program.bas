@@ -14,7 +14,7 @@ Private Hits As Long
 'Calls the routine at Address with two whole numbers and gives back rax.
 Private Function CallWhole(ByVal Address As LongPtr, ByVal A As LongLong, ByVal B As LongLong) As LongLong
   Dim R As LongLong
-  Asm
+  Asm Uses rdi, rsi
     mov rax, Address
     mov rcx, A
     mov rdi, rcx
@@ -35,7 +35,7 @@ End Function
 'The same, giving back eax alone (a 32-bit result).
 Private Function CallLong(ByVal Address As LongPtr, ByVal A As LongLong, ByVal B As LongLong) As Long
   Dim R As Long
-  Asm
+  Asm Uses rdi, rsi
     mov rax, Address
     mov rcx, A
     mov rdi, rcx
@@ -94,7 +94,7 @@ End Function
 'A whole number then a Double: Windows passes them in rcx and xmm1, System V in rdi and xmm0.
 Private Function CallMixed(ByVal Address As LongPtr, ByVal A As LongLong, ByVal B As Double) As Double
   Dim R As Double
-  Asm
+  Asm Uses rdi, rsi
     mov rax, Address
     mov rcx, A
     mov rdi, rcx

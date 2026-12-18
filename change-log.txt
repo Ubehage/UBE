@@ -1,5 +1,19 @@
 UBE: list of changes, newest first.
 
+- **0.0.246** (2026-12-18): Asm blocks follow the system's rules for a call (T44; owner's decision).
+  - A block may now change the system's volatile registers freely (Windows: rax, rcx, rdx, r8 to r11, xmm0 to
+    xmm5; Linux also rsi, rdi, xmm6 to xmm15), the flags and memory. Any other register it changes must be named
+    on the line of Asm: `Asm Uses rbx, r12`; the procedure then saves just those. `Asm SaveAll` saves every
+    register, as every block did before. A block that changes a kept register without naming it breaks the code
+    around it: the compiler cannot see what instructions do.
+  - So a block costs what a call costs: a small Asm function called 100,000,000 times takes 0.24 s instead of
+    0.60 s.
+  - Wrong forms after Asm (a part of a register such as ebx, rsp or rbp, a word that is no register, a missing
+    or extra comma, SaveAll with a register, an instruction on the line of Asm) are compile errors at the word.
+  - The library's InStr scan uses r8 instead of rsi, which Windows keeps.
+  - New cases asm-uses, asm-volatile-free, asm-volatile-system, asm-cost and ten for the wrong forms; the cases
+    whose blocks change rsi and rdi name them after Uses; asm-keeps-values tests SaveAll.
+
 - **0.0.245** (2026-12-18): Threads: the library and the run time are safe for several threads at once (T43), and
   the system may call the program back on any thread (T42 part 2).
   - New declaration `PerThread` for a standard module's variables, before its first procedure

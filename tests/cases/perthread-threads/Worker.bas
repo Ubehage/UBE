@@ -16,7 +16,7 @@ Public Report As String
 'Calls the address of a procedure with two whole numbers, as the system would (Windows x64 and System V both).
 Private Function CallWhole(ByVal Address As LongPtr, ByVal A As LongLong, ByVal B As LongLong) As LongLong
   Dim R As LongLong
-  Asm
+  Asm Uses rdi, rsi
     mov rax, Address
     mov rcx, A
     mov rdi, rcx

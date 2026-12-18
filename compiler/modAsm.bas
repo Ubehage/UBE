@@ -79,6 +79,71 @@ Public Function IsAsmRegister(ByVal Folded As String) As Boolean
   End Select
 End Function
 
+'Returns why a word (Folded: lower case; Written: as written) cannot be named after Uses in Asm (T44), or "" when
+'it can: a whole register a block may change, rax to r15 but rsp and rbp (the frame), or xmm0 to xmm15.
+Public Function AsmUsesProblem(ByVal Folded As String, ByVal Written As String) As String
+  Dim Number As Long
+
+  Select Case Folded
+    Case "rax", "rbx", "rcx", "rdx", "rsi", "rdi"
+      Exit Function
+    Case "rsp", "rbp"
+      AsmUsesProblem = Written & " holds the procedure's frame: it must be as it was at End Asm, so it cannot be named after Uses."
+      Exit Function
+  End Select
+  If (Left$(Folded, 1) = "r") Then
+    Number = RegisterNumber(Mid$(Folded, 2))
+    If ((Number >= 8) And (Number <= 15)) Then Exit Function
+  ElseIf (Left$(Folded, 3) = "xmm") Then
+    Number = RegisterNumber(Mid$(Folded, 4))
+    If ((Number >= 0) And (Number <= 15)) Then Exit Function
+  End If
+  If IsAsmRegister(Folded) Then
+    AsmUsesProblem = "Uses names whole registers, rax to r15 and xmm0 to xmm15 (rbx, r12, xmm6); " & Written & " is not one of them."
+  Else
+    AsmUsesProblem = Written & " is not a register; Uses names the registers the block changes (rbx, r12, xmm6)."
+  End If
+End Function
+
+'Returns the clobbers (~{rbx},) of the registers an Asm block names after Uses (T44) that Already does not hold
+'yet, or "*" for SaveAll, or "" for neither. The parser checked the block's first line (ParseAsm).
+Public Function AsmSavedRegisters(Unit As SourceUnit, ByVal AsmToken As Long, ByVal Already As String) As String
+  Dim Token As Long
+  Dim Clobber As String
+  Dim Result As String
+
+  Token = (AsmToken + 1)
+  If TokenIs(Unit, Token, "saveall") Then
+    AsmSavedRegisters = "*"
+    Exit Function
+  End If
+  If Not TokenIs(Unit, Token, "uses") Then Exit Function
+  Do
+    Token = (Token + 1)
+    If (Unit.Tokens(Token).Kind <> TOKEN_NAME) Then Exit Do
+    Clobber = "~{" & TokenFolded(Unit, Token) & "},"
+    If ((InStr(Already, Clobber) = 0) And (InStr(Result, Clobber) = 0)) Then Result = Result & Clobber
+    Token = (Token + 1)
+  Loop While SymbolIs(Unit, Token, ",")
+  AsmSavedRegisters = Result
+End Function
+
+'Returns the first token of an Asm block's instructions: the one after the line of Asm (and its Uses or SaveAll,
+'T44).
+Public Function AsmBodyStart(Unit As SourceUnit, ByVal AsmToken As Long) As Long
+  Dim Token As Long
+
+  Token = (AsmToken + 1)
+  Do While (Unit.Tokens(Token).Kind <> TOKEN_END_OF_LINE)
+    If (Unit.Tokens(Token).Kind = TOKEN_END_OF_FILE) Then
+      AsmBodyStart = Token
+      Exit Function
+    End If
+    Token = (Token + 1)
+  Loop
+  AsmBodyStart = (Token + 1)
+End Function
+
 'Returns the number that a register's name ends in (one or two digits, no 0 in front of another), or -1.
 Private Function RegisterNumber(ByVal Digits As String) As Long
   RegisterNumber = -1
@@ -218,7 +283,7 @@ Public Function AsmBlockText(Unit As SourceUnit, ByVal AsmToken As Long, Firsts(
   Dim Opening As Long
 
   Argument = 1
-  Token = (AsmToken + 2)
+  Token = AsmBodyStart(Unit, AsmToken)
   Do While Not (TokenIs(Unit, Token, "end") And (Unit.Tokens(Token - 1).Kind = TOKEN_END_OF_LINE))
     If (Unit.Tokens(Token).Kind = TOKEN_ASM_LINE) Then
       Line = Token

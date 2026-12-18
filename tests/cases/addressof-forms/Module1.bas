@@ -13,7 +13,7 @@ End Type
 
 Private Function CallWhole(ByVal Address As LongPtr, ByVal A As LongLong) As LongLong
   Dim R As LongLong
-  Asm
+  Asm Uses rdi, rsi
     mov rax, Address
     mov rcx, A
     mov rdi, rcx

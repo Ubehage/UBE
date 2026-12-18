@@ -258,6 +258,9 @@ Private ThreadFreeName As String
 Private ThreadEndCalls As String
 Private ThreadHookCalls As String
 Private ThreadLastCalls As String
+'The registers an Asm block may change as a call does (EmitAsm, T44), as LLVM's clobbers: the target's volatile ones,
+'Windows x64's (rax, rcx, rdx, r8 to r11, xmm0 to xmm5) or System V's on Linux (rsi, rdi and xmm6 to xmm15 too).
+Private AsmVolatile As String
 
 'Returns the LLVM IR of the program's modules and the library's (Units(1 To Count); the library's from
 'FirstLibrary): each module's variables, strings and procedures. Every procedure of the program's modules is
@@ -267,8 +270,10 @@ Private ThreadLastCalls As String
 'always the same for the same program. The IR of all modules goes into one LLVM module, after EmitShared;
 'names carry the module's number (@m<unit>.g<node>, @m<unit>.p<node>), so they never clash. UsesDivide is set
 'when a module needs @ube.divide, UsesMemory when one needs the host's memory routines. Function Main returns
-'an i32 (a Long); Sub Main returns nothing.
-Public Function EmitProgram(Units() As SourceUnit, ByVal Count As Long, ByVal FirstLibrary As Long, ByRef UsesDivide As Boolean, ByRef UsesMemory As Boolean) As String
+'an i32 (a Long); Sub Main returns nothing. ProgramTarget: the system the program is for (modBuild, TARGET_*), whose
+'volatile registers an Asm block may change.
+Public Function EmitProgram(Units() As SourceUnit, ByVal Count As Long, ByVal FirstLibrary As Long, ByVal ProgramTarget As Long, ByRef UsesDivide As Boolean, _
+  ByRef UsesMemory As Boolean) As String
   Dim States() As EmitState
   Dim Scanned() As Long
   Dim Index As Long
@@ -285,6 +290,10 @@ Public Function EmitProgram(Units() As SourceUnit, ByVal Count As Long, ByVal Fi
   ThreadEndCalls = ""
   ThreadHookCalls = ""
   ThreadLastCalls = ""
+  AsmVolatile = "~{rax},~{rcx},~{rdx},~{r8},~{r9},~{r10},~{r11},~{xmm0},~{xmm1},~{xmm2},~{xmm3},~{xmm4},~{xmm5},"
+  If (ProgramTarget = TARGET_LINUX) Then
+    AsmVolatile = AsmVolatile & "~{rsi},~{rdi},~{xmm6},~{xmm7},~{xmm8},~{xmm9},~{xmm10},~{xmm11},~{xmm12},~{xmm13},~{xmm14},~{xmm15},"
+  End If
   ReDim States(1 To Count) As EmitState
   ReDim Scanned(1 To Count) As Long
   'Without a call of late binding anywhere, no class needs its table of late binding nor the hidden procedures
@@ -10046,10 +10055,11 @@ End Sub
 'variable that stays where it is for the whole call (the module's, @, or one in the procedure's frame, %v) is used
 'where it is; one reached through an address (a ByRef parameter, a class's field, a large local, a With's record, a
 'field of another object) is copied into the frame before the block and back after it, because the block may
-'change every register, so none can hold that address. A member (R.B) is its variable's operand moved to it. A
-'constant is its value. Every register but rsp and rbp counts as changed, with the flags and memory; the
-'procedure keeps its frame pointer, has no red zone and is never inlined (EmitProcedure), so a push in the block
-'leaves the operands where they are.
+'change every register (Uses, SaveAll), so none can hold that address. A member (R.B) is its variable's operand
+'moved to it. A constant is its value. The block changes what a call changes (T44): the target's volatile
+'registers (AsmVolatile), and those it names after Uses, or with SaveAll every register but rsp and rbp; the flags
+'and memory always. The procedure keeps its frame pointer, has no red zone and is never inlined (EmitProcedure), so
+'a push in the block leaves the operands where they are.
 Private Sub EmitAsm(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
   Dim Argument As Long
   Dim Top As Long
@@ -10074,6 +10084,7 @@ Private Sub EmitAsm(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
   Dim Number As Long
   Dim Mark As Long
   Dim Register As Long
+  Dim Saved As String
 
   Argument = Unit.Nodes(Node).FirstChild
   Do While (Argument <> 0)
@@ -10135,11 +10146,17 @@ Private Sub EmitAsm(Unit As SourceUnit, State As EmitState, ByVal Node As Long)
     End If
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
-  'Every register but rsp and rbp (the frame).
-  Constraints = Constraints & "~{rax},~{rcx},~{rdx},~{rbx},~{rsi},~{rdi},~{r8},~{r9},~{r10},~{r11},~{r12},~{r13},~{r14},~{r15},"
-  For Register = 0 To 15
-    Constraints = Constraints & "~{xmm" & CStr(Register) & "},"
-  Next Register
+  'What the block changes (T44): the target's volatile registers and those it names after Uses, or with SaveAll every
+  'register but rsp and rbp (the frame).
+  Saved = AsmSavedRegisters(Unit, Unit.Nodes(Node).Token, AsmVolatile)
+  If (Saved = "*") Then
+    Constraints = Constraints & "~{rax},~{rcx},~{rdx},~{rbx},~{rsi},~{rdi},~{r8},~{r9},~{r10},~{r11},~{r12},~{r13},~{r14},~{r15},"
+    For Register = 0 To 15
+      Constraints = Constraints & "~{xmm" & CStr(Register) & "},"
+    Next Register
+  Else
+    Constraints = Constraints & AsmVolatile & Saved
+  End If
   Constraints = Constraints & "~{flags},~{dirflag},~{fpsr},~{memory}"
   AddLine State, "  call void asm sideeffect inteldialect """ & AsmBlockText(Unit, Unit.Nodes(Node).Token, Firsts, Lasts, Texts, IsPlace, SizeWords, Offsets, Count) & _
     """, """ & Constraints & """(" & Mid$(Operands, 3) & ")"

@@ -5,7 +5,7 @@ Function Main() As Long
   D = 1
   For I = 1 To 100
     K = (I * 3)
-    Asm
+    Asm SaveAll
       mov rax, -1
       mov rbx, rax
       mov rcx, rax

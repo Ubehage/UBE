@@ -150,14 +150,21 @@ Public Sub ScanTokens(Unit As SourceUnit)
   AddToken Unit, TOKEN_END_OF_FILE, Position, 0, Line, ((Position - LineStart) + 1)
 End Sub
 
-'Tells whether the line just scanned is Asm alone (a comment may follow it), the start of an Asm block (T40):
-'its last token is that line's end.
+'Tells whether the line just scanned starts with Asm, the start of an Asm block (T40): Asm alone, or with Uses or
+'SaveAll after it (T44; the parser checks what follows), a comment maybe after it. Asm is a keyword, so no other
+'statement starts with it. The line's end is the last token.
 Private Function IsAsmStart(Unit As SourceUnit) As Boolean
   Dim Token As Long
 
   Token = (Unit.TokenCount - 1)
   If (Token < 1) Then Exit Function
   If (Unit.Tokens(Token + 1).Kind <> TOKEN_END_OF_LINE) Then Exit Function
+  If (Unit.Tokens(Token).Kind = TOKEN_END_OF_LINE) Then Exit Function
+  'Back to the line's first token.
+  Do While (Token > 1)
+    If (Unit.Tokens(Token - 1).Kind = TOKEN_END_OF_LINE) Then Exit Do
+    Token = (Token - 1)
+  Loop
   If (Unit.Tokens(Token).Kind <> TOKEN_NAME) Then Exit Function
   If Unit.Tokens(Token).Bracketed Then Exit Function
   If (Unit.Tokens(Token).Length <> 3) Then Exit Function

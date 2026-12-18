@@ -10217,7 +10217,7 @@ Private Function CheckAsm(Unit As SourceUnit, Scope As NameScope, ByVal CallNode
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
   'The registers and words of the assembler in the block: no variable or constant of the name.
-  Token = (Unit.Nodes(CallNode).Token + 2)
+  Token = AsmBodyStart(Unit, Unit.Nodes(CallNode).Token)
   Do While Not (TokenIs(Unit, Token, "end") And (Unit.Tokens(Token - 1).Kind = TOKEN_END_OF_LINE))
     If (Unit.Tokens(Token).Kind = TOKEN_NAME) Then
       If Not (SymbolIs(Unit, (Token - 1), ".") Or SymbolIs(Unit, (Token + 1), ".")) Then
