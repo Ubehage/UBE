@@ -31,6 +31,8 @@ Function Main() As Long
     L = CLng(CDec(I & ".5"))
     If (X(0) > X(1)) Then L = (L + 1)
     W = CDec(CCur(I) / 4)
+    W = (((X(1) * CDec("3.5")) + CDec(I)) / 7) - X(1)
+    W = -W
     V = Empty
   Next I
   If (CStr(A(0)) = "-0.0000000000000000000000000001") Then Main = (Main + 1)

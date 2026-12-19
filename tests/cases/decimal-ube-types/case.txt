@@ -1,0 +1,8 @@
+# Decimal + - * / with UBE's own types and the results stored in other types (0.0.272; VB6 has no LongLong or
+# Long128, so the output is worked out by VB6's rules and checked by hand): a LongLong or Long128 operand is made a
+# Decimal, a Long128 beyond one is error 6, a result is fitted to 96 bits half to even, a Decimal stored in a Long
+# is rounded half to even (error 6 beyond one), in a Double the nearest; ten 0.1 add up to exactly 1. \, Mod and
+# ^ of a Decimal are error 13 until 0.0.273.
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt

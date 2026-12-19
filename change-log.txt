@@ -1,5 +1,21 @@
 UBE: list of changes, newest first.
 
+- **0.0.272** (2026-12-19): Decimal arithmetic: + - * / and negation of a Decimal, and faster Long128 \ and Mod.
+  - A Decimal with any number, a Date, a Boolean, Empty or text that is a number gives a Decimal, as VB6 does
+    (measured): the other made a Decimal as CDec makes it, so a Double by its 15 digits; a LongLong or Long128 too
+    (a Long128 beyond a Decimal is error 6). Null gives Null, text that is no number error 13.
+  - Sums are exact at the larger scale and cut back half to even only as far as 96 bits need; products round to 28
+    places, then to fit; quotients have as many places as fit, without zeros at the end. Too large is error 6,
+    division by 0 (or Empty, or a Double 0) error 11. Ten times + 0.1 is exactly 1.
+  - Where VB6 is a digit short (79228162514264337593543950335 / 10 is 7922816251426433759354395033.5 in UBE, ...034
+    in VB6), UBE gives the exact quotient.
+  - Long128 \ and Mod beyond 64 bits are faster in every program: a dividend smaller than the divisor is answered at
+    once, a divisor below 2^32 takes four 64-bit divisions, a larger one starts at the dividend's highest bit (the
+    128 steps took about 450 ns).
+  - 400,000 rounds of Decimal + * / - take about 0.25 s (VB6 0.02 to 0.03 s): case decimal-speed.
+  - \, Mod and ^ of a Decimal, and Fix, Int, Abs, Sgn and Round of one, are error 13 until the next version.
+  - Cases: decimal-arithmetic, decimal-ube-types, decimal-speed and long128-divide-paths (new); decimal-held-no-leak
+    also does arithmetic.
 - **0.0.271** (2026-12-19): the Decimal value (VarType 14): CDec, and a Decimal held, shown, converted and compared.
   - CDec makes a Decimal from every type and from text, as VB6 does: a Double through its 15 significant digits, a
     Single its 7, text rounded half to even to the most places (up to 28) that fit 96 bits; too large is error 6, no
