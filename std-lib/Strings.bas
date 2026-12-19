@@ -1774,14 +1774,14 @@ Private Function StringJoinElements(ByVal Place As LongPtr, ByVal Separator As L
 
   Block = PeekLongPtr(Place)
   If (Block = 0) Then Exit Function
-  Dimensions = PeekLongLong(Block)
+  Dimensions = PeekInteger(Block)
   If (Dimensions <> 1) Then
     Fault = 5
     Exit Function
   End If
-  Count = PeekLongLong(Block + 8)
+  Count = PeekLongLong(Block - 24)
   If (Count = 0) Then Exit Function
-  Elements = PeekLongPtr(Block + 32)
+  Elements = PeekLongPtr(Block + 16)
   SeparatorLength = StringLength(Separator)
   Length = (SeparatorLength * (Count - 1))
   For Index = 0 To (Count - 1)

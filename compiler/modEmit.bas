@@ -68,6 +68,31 @@ Private Const OBJECT_NESTING As Long = 64
 'of any depth then uses little stack. Before 0.0.188 each level used stack, and a deep nest freed or copied with
 'the stack nearly full crashed (proven 2026-12-15: about 112 bytes a level below the stack limit).
 Private Const ARRAY_NESTING As Long = 64
+'An array's block (EmitArrayRoutines; the owner's choice, 2026-12-18: a 64-bit SAFEARRAY). A variable holds the
+'address of its SAFEARRAY part (P): at P the number of dimensions (i16), P+2 its features (i16), P+4 an element's
+'size (i32), P+BLOCK_LOCKS the number of locks (i32, also UBE's), P+BLOCK_DATA the elements' address, from
+'P+BLOCK_SAFE_BOUNDS each dimension's count (i32) and lower bound (i32), the last dimension first, 8 bytes each.
+'Before P: 16 bytes for OLE (P-16 to P-1, 0; UBE keeps a link at BLOCK_WAITING while a Variant's array waits to be
+'freed, @ube.vararray.release), then UBE's own i64s: the number of elements (BLOCK_TOTAL), an
+'element's size (BLOCK_SIZE), the flags (BLOCK_FLAGS: 1 for a block a caller made; a Variant's array keeps its
+'kind there), the bytes from the block's start to P (BLOCK_LEAD), and for each dimension D (from 0) its 64-bit
+'lower bound at BLOCK_BOUNDS + BLOCK_BOUND_STEP * D and its count 8 bytes after it (the owner's choice,
+'2026-12-19: UBE keeps 64-bit bounds; UBE reads only these). The block starts at P - BLOCK_LEAD, which is
+'BLOCK_LEAD_FIXED + BLOCK_BOUND_SIZE * dimensions; the elements follow the SAFEARRAY part, 16-aligned.
+Private Const BLOCK_LOCKS As Long = 8
+Private Const BLOCK_DATA As Long = 16
+Private Const BLOCK_SAFE_BOUNDS As Long = 24
+Private Const BLOCK_WAITING As Long = -16
+'A ParamArray's block (ParamArrayPlace, one dimension) keeps the address of its links after its SAFEARRAY part.
+Private Const BLOCK_PARAM_LINKS As Long = 32
+Private Const BLOCK_TOTAL As Long = -24
+Private Const BLOCK_SIZE As Long = -32
+Private Const BLOCK_FLAGS As Long = -40
+Private Const BLOCK_LEAD As Long = -48
+Private Const BLOCK_BOUNDS As Long = -64
+Private Const BLOCK_BOUND_STEP As Long = -16
+Private Const BLOCK_LEAD_FIXED As Long = 48
+Private Const BLOCK_BOUND_SIZE As Long = 16
 'The cycle collector (@ube.gc.collect): it runs when a New finds this many objects alive or more, and next when
 'twice as many are alive as it left (so its work per object made stays small). While it runs, an object it
 'reached has this bit in its count (counts never come near it); the objects it frees are held by this many
@@ -1035,9 +1060,9 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  %freedepthp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_FREE_DEPTH)
   AddLine State, "  %freewaitingp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_FREE_WAITING)
   AddLine State, "  %block = inttoptr i64 %bits to ptr"
-  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 40"
-  AddLine State, "  %locks = load i64, ptr %locksp"
-  AddLine State, "  %unlocked = icmp eq i64 %locks, 0"
+  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_LOCKS)
+  AddLine State, "  %locks = load i32, ptr %locksp"
+  AddLine State, "  %unlocked = icmp eq i32 %locks, 0"
   AddLine State, "  %depth = load i64, ptr %freedepthp"
   AddLine State, "  %nested = icmp uge i64 %depth, " & CStr(ARRAY_NESTING)
   AddLine State, "  %later = and i1 %unlocked, %nested"
@@ -1045,9 +1070,10 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   'Too deep: it waits for the outermost release (a locked block is only marked, which needs no stack).
   AddLine State, "wait:"
   AddLine State, "  %waiting = load ptr, ptr %freewaitingp"
-  AddLine State, "  store ptr %waiting, ptr %block"
+  AddLine State, "  %waitp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_WAITING)
+  AddLine State, "  store ptr %waiting, ptr %waitp"
   AddLine State, "  %kindwide = zext i16 %kind to i64"
-  AddLine State, "  %flagsp = getelementptr i8, ptr %block, i64 24"
+  AddLine State, "  %flagsp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_FLAGS)
   AddLine State, "  store i64 %kindwide, ptr %flagsp"
   AddLine State, "  store ptr %block, ptr %freewaitingp"
   AddLine State, "  ret void"
@@ -1063,9 +1089,10 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  %empty = icmp eq ptr %next, null"
   AddLine State, "  br i1 %empty, label %done, label %one"
   AddLine State, "one:"
-  AddLine State, "  %nextnext = load ptr, ptr %next"
+  AddLine State, "  %nwaitp = getelementptr i8, ptr %next, i64 " & CStr(BLOCK_WAITING)
+  AddLine State, "  %nextnext = load ptr, ptr %nwaitp"
   AddLine State, "  store ptr %nextnext, ptr %freewaitingp"
-  AddLine State, "  %nflagsp = getelementptr i8, ptr %next, i64 24"
+  AddLine State, "  %nflagsp = getelementptr i8, ptr %next, i64 " & CStr(BLOCK_FLAGS)
   AddLine State, "  %nkindwide = load i64, ptr %nflagsp"
   AddLine State, "  store i64 0, ptr %nflagsp"
   AddLine State, "  %nkind = trunc i64 %nkindwide to i16"
@@ -1085,20 +1112,20 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  %block = inttoptr i64 %bits to ptr"
   'A locked array (an element passed itself, EmitLinkedArgument) stays until it is unlocked: its flags keep its
   'kind plus 65536, and @ube.vararray.unlock gives it back then.
-  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 40"
-  AddLine State, "  %locks = load i64, ptr %locksp"
-  AddLine State, "  %locked = icmp ne i64 %locks, 0"
+  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_LOCKS)
+  AddLine State, "  %locks = load i32, ptr %locksp"
+  AddLine State, "  %locked = icmp ne i32 %locks, 0"
   AddLine State, "  br i1 %locked, label %later, label %now"
   AddLine State, "later:"
   AddLine State, "  %kindwide = zext i16 %kind to i64"
   AddLine State, "  %mark = add i64 %kindwide, 65536"
-  AddLine State, "  %flagsp = getelementptr i8, ptr %block, i64 24"
+  AddLine State, "  %flagsp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_FLAGS)
   AddLine State, "  store i64 %mark, ptr %flagsp"
   AddLine State, "  ret void"
   AddLine State, "now:"
-  AddLine State, "  %totalp = getelementptr i8, ptr %block, i64 8"
+  AddLine State, "  %totalp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_TOTAL)
   AddLine State, "  %total = load i64, ptr %totalp"
-  AddLine State, "  %datap = getelementptr i8, ptr %block, i64 32"
+  AddLine State, "  %datap = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_DATA)
   AddLine State, "  %data = load ptr, ptr %datap"
   AddLine State, "  %element = and i16 %kind, " & CStr(VARIANT_ARRAY - 1)
   AddLine State, "  %any = icmp ne i64 %total, 0"
@@ -1130,7 +1157,7 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  call void @ube.variant.clear(ptr %ctx, ptr %vp, ptr %free)"
   AddLine State, "  br label %loop"
   AddLine State, "give:"
-  AddLine State, "  call void @ube.heap.free(ptr %block)"
+  AddLine State, "  call void @ube.array.free(ptr %block)"
   AddLine State, "  ret void"
   AddLine State, "}"
   AddLine State, ""
@@ -1141,12 +1168,12 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  br i1 %set, label %unlock, label %done"
   AddLine State, "unlock:"
   AddLine State, "  store ptr null, ptr %slot"
-  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 40"
-  AddLine State, "  %locks = load i64, ptr %locksp"
-  AddLine State, "  %fewer = sub i64 %locks, 1"
-  AddLine State, "  store i64 %fewer, ptr %locksp"
-  AddLine State, "  %free0 = icmp eq i64 %fewer, 0"
-  AddLine State, "  %flagsp = getelementptr i8, ptr %block, i64 24"
+  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_LOCKS)
+  AddLine State, "  %locks = load i32, ptr %locksp"
+  AddLine State, "  %fewer = sub i32 %locks, 1"
+  AddLine State, "  store i32 %fewer, ptr %locksp"
+  AddLine State, "  %free0 = icmp eq i32 %fewer, 0"
+  AddLine State, "  %flagsp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_FLAGS)
   AddLine State, "  %flags = load i64, ptr %flagsp"
   AddLine State, "  %dropped = icmp uge i64 %flags, 65536"
   AddLine State, "  %give = and i1 %free0, %dropped"
@@ -1327,9 +1354,9 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "copied:"
   AddLine State, "  %newbits = ptrtoint ptr %new to i64"
   AddLine State, "  store i64 %newbits, ptr %numberp"
-  AddLine State, "  %totalp = getelementptr i8, ptr %new, i64 8"
+  AddLine State, "  %totalp = getelementptr i8, ptr %new, i64 " & CStr(BLOCK_TOTAL)
   AddLine State, "  %total = load i64, ptr %totalp"
-  AddLine State, "  %datap = getelementptr i8, ptr %new, i64 32"
+  AddLine State, "  %datap = getelementptr i8, ptr %new, i64 " & CStr(BLOCK_DATA)
   AddLine State, "  %data = load ptr, ptr %datap"
   AddLine State, "  %element = and i16 %kind, " & CStr(VARIANT_ARRAY - 1)
   AddLine State, "  switch i16 %element, label %done [ i16 " & CStr(VARIANT_STRING) & ", label %loop i16 " & CStr(VARIANT_OBJECT) & ", label %loop i16 " & CStr(VARIANT_VARIANT) & ", label %loop ]"
@@ -1433,13 +1460,14 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  %lkeeps = and i1 %preserve, %lhas"
   AddLine State, "  br i1 %lkeeps, label %lcheckdims, label %lcall"
   AddLine State, "lcheckdims:"
-  AddLine State, "  %lolddims = load i64, ptr %lblock"
+  AddLine State, "  %lolddims16 = load i16, ptr %lblock"
+  AddLine State, "  %lolddims = zext i16 %lolddims16 to i64"
   AddLine State, "  %lsamedims = icmp eq i64 %lolddims, %dims"
   AddLine State, "  br i1 %lsamedims, label %lshift, label %lcall"
   AddLine State, "lshift:"
   AddLine State, "  %llastdim = sub i64 %dims, 1"
-  AddLine State, "  %llastoff = mul i64 %llastdim, 16"
-  AddLine State, "  %llastoff2 = add i64 %llastoff, 48"
+  AddLine State, "  %llastoff = mul i64 %llastdim, " & CStr(BLOCK_BOUND_STEP)
+  AddLine State, "  %llastoff2 = add i64 %llastoff, " & CStr(BLOCK_BOUNDS)
   AddLine State, "  %loldlowp = getelementptr i8, ptr %lblock, i64 %llastoff2"
   AddLine State, "  %loldlow = load i64, ptr %loldlowp"
   AddLine State, "  store i64 %loldlow, ptr %lsaved"
@@ -1466,7 +1494,7 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "ltrim:"
   AddLine State, "  %lold = load ptr, ptr %oldout"
   AddLine State, "  %lnew = load ptr, ptr %lplace"
-  AddLine State, "  %lnewtotalp = getelementptr i8, ptr %lnew, i64 8"
+  AddLine State, "  %lnewtotalp = getelementptr i8, ptr %lnew, i64 " & CStr(BLOCK_TOTAL)
   AddLine State, "  %lnewtotal = load i64, ptr %lnewtotalp"
   AddLine State, "  %lfrom = select i1 %preserve, i64 %lnewtotal, i64 0"
   AddLine State, "  call void @ube.vararray.trim(ptr %ctx, ptr %lold, i64 %lfrom, i16 %lown, ptr %free, i1 false)"
@@ -1489,13 +1517,14 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  %rn = call i32 @ube.array.redim(ptr %blockp, ptr %limits, i64 %dims, i64 %ksize, i1 false, ptr null, i1 false)"
   AddLine State, "  ret i32 %rn"
   AddLine State, "keepold:"
-  AddLine State, "  %olddims = load i64, ptr %block"
+  AddLine State, "  %olddims16 = load i16, ptr %block"
+  AddLine State, "  %olddims = zext i16 %olddims16 to i64"
   AddLine State, "  %samedims = icmp eq i64 %olddims, %dims"
   AddLine State, "  br i1 %samedims, label %shift, label %bad"
   AddLine State, "shift:"
   AddLine State, "  %lastdim = sub i64 %dims, 1"
-  AddLine State, "  %lastoff = mul i64 %lastdim, 16"
-  AddLine State, "  %lastoff2 = add i64 %lastoff, 48"
+  AddLine State, "  %lastoff = mul i64 %lastdim, " & CStr(BLOCK_BOUND_STEP)
+  AddLine State, "  %lastoff2 = add i64 %lastoff, " & CStr(BLOCK_BOUNDS)
   AddLine State, "  %oldlowp = getelementptr i8, ptr %block, i64 %lastoff2"
   AddLine State, "  %oldlow = load i64, ptr %oldlowp"
   AddLine State, "  %pair = mul i64 %lastdim, 2"
@@ -1511,7 +1540,7 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "trim:"
   AddLine State, "  %old = load ptr, ptr %oldout"
   AddLine State, "  %newblock = load ptr, ptr %blockp"
-  AddLine State, "  %newtotalp = getelementptr i8, ptr %newblock, i64 8"
+  AddLine State, "  %newtotalp = getelementptr i8, ptr %newblock, i64 " & CStr(BLOCK_TOTAL)
   AddLine State, "  %newtotal = load i64, ptr %newtotalp"
   AddLine State, "  call void @ube.vararray.trim(ptr %ctx, ptr %old, i64 %newtotal, i16 %own, ptr %free, i1 false)"
   AddLine State, "  ret i32 0"
@@ -1524,9 +1553,9 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  %oldarray = and i1 %isarray, %oldset"
   AddLine State, "  br i1 %oldarray, label %guard, label %make"
   AddLine State, "guard:"
-  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 40"
-  AddLine State, "  %locks = load i64, ptr %locksp"
-  AddLine State, "  %locked = icmp ne i64 %locks, 0"
+  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_LOCKS)
+  AddLine State, "  %locks = load i32, ptr %locksp"
+  AddLine State, "  %locked = icmp ne i32 %locks, 0"
   AddLine State, "  br i1 %locked, label %busy, label %make"
   AddLine State, "make:"
   AddLine State, "  %rf = call i32 @ube.array.redim(ptr %tmp, ptr %limits, i64 %dims, i64 %fsize, i1 false, ptr null, i1 false)"
@@ -1556,9 +1585,9 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  %set = icmp ne ptr %block, null"
   AddLine State, "  br i1 %set, label %start, label %done"
   AddLine State, "start:"
-  AddLine State, "  %totalp = getelementptr i8, ptr %block, i64 8"
+  AddLine State, "  %totalp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_TOTAL)
   AddLine State, "  %total = load i64, ptr %totalp"
-  AddLine State, "  %datap = getelementptr i8, ptr %block, i64 32"
+  AddLine State, "  %datap = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_DATA)
   AddLine State, "  %data = load ptr, ptr %datap"
   AddLine State, "  switch i16 %element, label %give [ i16 " & CStr(VARIANT_STRING) & ", label %loop i16 " & CStr(VARIANT_OBJECT) & ", label %loop i16 " & CStr(VARIANT_VARIANT) & ", label %loop ]"
   AddLine State, "loop:"
@@ -1589,13 +1618,13 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  br i1 %keep, label %clean, label %release"
   'A fixed array's block stays, its elements set to 0 (Erase).
   AddLine State, "clean:"
-  AddLine State, "  %sizep = getelementptr i8, ptr %block, i64 16"
+  AddLine State, "  %sizep = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_SIZE)
   AddLine State, "  %size = load i64, ptr %sizep"
   AddLine State, "  %bytes = mul i64 %total, %size"
   AddLine State, "  call void @llvm.memset.p0.i64(ptr %data, i8 0, i64 %bytes, i1 false)"
   AddLine State, "  br label %done"
   AddLine State, "release:"
-  AddLine State, "  call void @ube.heap.free(ptr %block)"
+  AddLine State, "  call void @ube.array.free(ptr %block)"
   AddLine State, "  br label %done"
   AddLine State, "done:"
   AddLine State, "  ret void"
@@ -1615,7 +1644,7 @@ Private Sub EmitVariantArrayRoutines(State As EmitState)
   AddLine State, "  %set = icmp ne ptr %old, null"
   AddLine State, "  br i1 %set, label %release, label %done"
   AddLine State, "release:"
-  AddLine State, "  %flagsp = getelementptr i8, ptr %old, i64 24"
+  AddLine State, "  %flagsp = getelementptr i8, ptr %old, i64 " & CStr(BLOCK_FLAGS)
   AddLine State, "  %flags = load i64, ptr %flagsp"
   AddLine State, "  %fixed = icmp ne i64 %flags, 0"
   AddLine State, "  call void @ube.vararray.trim(ptr %ctx, ptr %old, i64 0, i16 %element, ptr %free, i1 %fixed)"
@@ -2680,14 +2709,11 @@ Private Sub EmitCurrencySign(State As EmitState, ByVal Sources As String)
 End Sub
 
 'Writes the routines of dynamic arrays; LLVM drops those a program does not call. A dynamic array's variable
-'holds the address of its block, or null while it has no elements. The block, from
-'the host's @ube.heap.allocate (all 0), holds i64s: at 0 the number of dimensions, at 8 the number of elements, at 16 an
-'element's size, at 24 flags (1 for a fixed array passed to an array parameter: its block is made by the
-'caller, EmitArrayPlace), at 32 the address of the elements, at 40 the number of locks, then for each
-'dimension its lower bound and its number of elements (16 bytes each, from 48); the elements follow, the first
-'index running fastest (VB6, measured). While an element is passed ByRef the array is locked, so the element
-'stays where it is: ReDim and Erase return 10 (VB6, measured 2026-12-09). ReDim of a fixed array returns 10
-'too; Erase sets its elements to 0.
+'holds the address of its block's SAFEARRAY part (P, null while it has no elements; the layout is at BLOCK_LOCKS).
+'The block comes from the host's @ube.heap.allocate (all 0); the elements follow its header, the first index running
+'fastest (VB6, measured). While an element is passed ByRef the array is locked, so the element stays where it is:
+'ReDim and Erase return 10 (VB6, measured 2026-12-09). ReDim of a fixed array returns 10 too; Erase sets its
+'elements to 0.
 'i32 @ube.array.redim(ptr place, ptr limits, i64 dims, i64 size, i1 preserve, ptr old, i1 empty) gives the array at
 'place the bounds in limits (lower and upper of each dimension, i64s) and returns 0, 9 (an upper bound below its
 'lower bound, unless empty is set and it is one below: a dimension without elements, which only UBE's library
@@ -2699,8 +2725,17 @@ End Sub
 'the caller can give back the Strings in it first (EmitReleaseOld); a fixed array's block is left there
 'by Erase without setting its elements to 0.
 'Then @ube.array.lock(ptr slot, ptr block) locks a block and keeps it in a slot; @ube.array.unlock(ptr slot)
-'unlocks the block in a slot, if any, and empties it.
+'unlocks the block in a slot, if any, and empties it; @ube.array.free(ptr block) gives a block back from its start.
 Private Sub EmitArrayRoutines(State As EmitState)
+  AddLine State, "define internal void @ube.array.free(ptr %block) nounwind {"
+  AddLine State, "entry:"
+  AddLine State, "  %leadp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_LEAD)
+  AddLine State, "  %lead = load i64, ptr %leadp"
+  AddLine State, "  %back = sub i64 0, %lead"
+  AddLine State, "  %start = getelementptr i8, ptr %block, i64 %back"
+  AddLine State, "  call void @ube.heap.free(ptr %start)"
+  AddLine State, "  ret void"
+  AddLine State, "}"
   AddLine State, "define internal i32 @ube.array.redim(ptr %place, ptr %limits, i64 %dims, i64 %size, i1 %preserve, ptr %oldout, i1 %empty) nounwind {"
   AddLine State, "entry:"
   AddLine State, "  %i = alloca i64"
@@ -2709,11 +2744,11 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  %hasold = icmp ne ptr %old, null"
   AddLine State, "  br i1 %hasold, label %guard, label %choose"
   AddLine State, "guard:"
-  AddLine State, "  %oldlocksp = getelementptr i8, ptr %old, i64 40"
-  AddLine State, "  %oldlocks = load i64, ptr %oldlocksp"
-  AddLine State, "  %oldflagsp = getelementptr i8, ptr %old, i64 24"
+  AddLine State, "  %oldlocksp = getelementptr i8, ptr %old, i64 " & CStr(BLOCK_LOCKS)
+  AddLine State, "  %oldlocks = load i32, ptr %oldlocksp"
+  AddLine State, "  %oldflagsp = getelementptr i8, ptr %old, i64 " & CStr(BLOCK_FLAGS)
   AddLine State, "  %oldflags = load i64, ptr %oldflagsp"
-  AddLine State, "  %oldlocked = icmp ne i64 %oldlocks, 0"
+  AddLine State, "  %oldlocked = icmp ne i32 %oldlocks, 0"
   AddLine State, "  %oldfixed = icmp ne i64 %oldflags, 0"
   AddLine State, "  %locked = or i1 %oldlocked, %oldfixed"
   AddLine State, "  br i1 %locked, label %busy, label %choose"
@@ -2730,11 +2765,12 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  store ptr %old, ptr %oldout"
   AddLine State, "  br label %count"
   AddLine State, "freeold:"
-  AddLine State, "  call void @ube.heap.free(ptr %old)"
+  AddLine State, "  call void @ube.array.free(ptr %old)"
   AddLine State, "  br label %count"
   'Preserve: the same dimensions, every bound the same but the last upper one.
   AddLine State, "check:"
-  AddLine State, "  %olddims = load i64, ptr %old"
+  AddLine State, "  %olddims16 = load i16, ptr %old"
+  AddLine State, "  %olddims = zext i16 %olddims16 to i64"
   AddLine State, "  %samedims = icmp eq i64 %olddims, %dims"
   AddLine State, "  store i64 0, ptr %i"
   AddLine State, "  br i1 %samedims, label %checkloop, label %bad"
@@ -2748,8 +2784,8 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  %clow = load i64, ptr %clowp"
   AddLine State, "  %cupp = getelementptr i64, ptr %clowp, i64 1"
   AddLine State, "  %cup = load i64, ptr %cupp"
-  AddLine State, "  %coff = mul i64 %ci, 16"
-  AddLine State, "  %coff2 = add i64 %coff, 48"
+  AddLine State, "  %coff = mul i64 %ci, " & CStr(BLOCK_BOUND_STEP)
+  AddLine State, "  %coff2 = add i64 %coff, " & CStr(BLOCK_BOUNDS)
   AddLine State, "  %coldlowp = getelementptr i8, ptr %old, i64 %coff2"
   AddLine State, "  %coldlow = load i64, ptr %coldlowp"
   AddLine State, "  %coldcountp = getelementptr i8, ptr %coldlowp, i64 8"
@@ -2807,11 +2843,17 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  %bytes = mul i128 %t, %sizew"
   AddLine State, "  %toobig = icmp ugt i128 %bytes, 281474976710656"
   AddLine State, "  br i1 %toobig, label %nomemory, label %allocate"
+  'The block: UBE's part (lead), the SAFEARRAY part, then the elements from the next 16 bytes (head).
   AddLine State, "allocate:"
   AddLine State, "  %t64 = trunc i128 %t to i64"
   AddLine State, "  %databytes = trunc i128 %bytes to i64"
-  AddLine State, "  %headdims = mul i64 %dims, 16"
-  AddLine State, "  %head = add i64 %headdims, 48"
+  AddLine State, "  %leaddims = mul i64 %dims, " & CStr(BLOCK_BOUND_SIZE)
+  AddLine State, "  %lead = add i64 %leaddims, " & CStr(BLOCK_LEAD_FIXED)
+  AddLine State, "  %safedims = mul i64 %dims, 8"
+  AddLine State, "  %safe = add i64 %safedims, " & CStr(BLOCK_SAFE_BOUNDS)
+  AddLine State, "  %head0 = add i64 %lead, %safe"
+  AddLine State, "  %head15 = add i64 %head0, 15"
+  AddLine State, "  %head = and i64 %head15, -16"
   AddLine State, "  %all = add i64 %head, %databytes"
   AddLine State, "  br i1 %keep, label %growcheck, label %fresh"
   'Preserve that keeps or adds elements keeps the old block when it has room, else resizes it (its new bytes
@@ -2819,14 +2861,17 @@ Private Sub EmitArrayRoutines(State As EmitState)
   'takes time in step with the number of elements (1,280,000 Longs and Strings: 3.2 s with just enough each
   'time, measured 2026-12-16, as blocks over 512 KB move every time; VB6 1.6 s). The bytes after a block's
   'elements are always 0: no block is written past its elements. Fewer elements are copied into a new block,
-  'because the caller gives back the Strings of the dropped ones from the old block first.
+  'because the caller gives back the Strings of the dropped ones from the old block first. Preserve keeps the
+  'dimensions, so the old block's lead is the new one's.
   AddLine State, "growcheck:"
-  AddLine State, "  %growtotalp = getelementptr i8, ptr %old, i64 8"
+  AddLine State, "  %growtotalp = getelementptr i8, ptr %old, i64 " & CStr(BLOCK_TOTAL)
   AddLine State, "  %growtotal = load i64, ptr %growtotalp"
   AddLine State, "  %grows = icmp uge i64 %t64, %growtotal"
   AddLine State, "  br i1 %grows, label %roomcheck, label %fresh"
   AddLine State, "roomcheck:"
-  AddLine State, "  %room = call i64 @ube.heap.size(ptr %old)"
+  AddLine State, "  %oldback = sub i64 0, %lead"
+  AddLine State, "  %oldstart = getelementptr i8, ptr %old, i64 %oldback"
+  AddLine State, "  %room = call i64 @ube.heap.size(ptr %oldstart)"
   AddLine State, "  %hasroom = icmp ule i64 %all, %room"
   AddLine State, "  br i1 %hasroom, label %fill, label %regrow"
   AddLine State, "regrow:"
@@ -2834,11 +2879,11 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  %roommore = add i64 %room, %roomhalf"
   AddLine State, "  %roomwide = icmp ugt i64 %roommore, %all"
   AddLine State, "  %ask = select i1 %roomwide, i64 %roommore, i64 %all"
-  AddLine State, "  %moved = call ptr @ube.heap.reallocate(ptr %old, i64 %ask)"
+  AddLine State, "  %moved = call ptr @ube.heap.reallocate(ptr %oldstart, i64 %ask)"
   AddLine State, "  %regot = icmp ne ptr %moved, null"
   AddLine State, "  br i1 %regot, label %fill, label %regrowjust"
   AddLine State, "regrowjust:"
-  AddLine State, "  %justmoved = call ptr @ube.heap.reallocate(ptr %old, i64 %all)"
+  AddLine State, "  %justmoved = call ptr @ube.heap.reallocate(ptr %oldstart, i64 %all)"
   AddLine State, "  %justgot = icmp ne ptr %justmoved, null"
   AddLine State, "  br i1 %justgot, label %fill, label %nomemory"
   AddLine State, "fresh:"
@@ -2846,18 +2891,26 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  %got = icmp ne ptr %new, null"
   AddLine State, "  br i1 %got, label %fill, label %nomemory"
   AddLine State, "fill:"
-  AddLine State, "  %block = phi ptr [ %old, %roomcheck ], [ %moved, %regrow ], [ %justmoved, %regrowjust ], [ %new, %fresh ]"
+  AddLine State, "  %start = phi ptr [ %oldstart, %roomcheck ], [ %moved, %regrow ], [ %justmoved, %regrowjust ], [ %new, %fresh ]"
   AddLine State, "  %grown = phi i1 [ true, %roomcheck ], [ true, %regrow ], [ true, %regrowjust ], [ false, %fresh ]"
-  AddLine State, "  store i64 %dims, ptr %block"
-  AddLine State, "  %totalp = getelementptr i8, ptr %block, i64 8"
+  AddLine State, "  %block = getelementptr i8, ptr %start, i64 %lead"
+  AddLine State, "  %dims16 = trunc i64 %dims to i16"
+  AddLine State, "  store i16 %dims16, ptr %block"
+  AddLine State, "  %safesizep = getelementptr i8, ptr %block, i64 4"
+  AddLine State, "  %safesize = trunc i64 %size to i32"
+  AddLine State, "  store i32 %safesize, ptr %safesizep"
+  AddLine State, "  %totalp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_TOTAL)
   AddLine State, "  store i64 %t64, ptr %totalp"
-  AddLine State, "  %sizep = getelementptr i8, ptr %block, i64 16"
+  AddLine State, "  %sizep = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_SIZE)
   AddLine State, "  store i64 %size, ptr %sizep"
-  AddLine State, "  %data = getelementptr i8, ptr %block, i64 %head"
-  AddLine State, "  %datap = getelementptr i8, ptr %block, i64 32"
+  AddLine State, "  %leadp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_LEAD)
+  AddLine State, "  store i64 %lead, ptr %leadp"
+  AddLine State, "  %data = getelementptr i8, ptr %start, i64 %head"
+  AddLine State, "  %datap = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_DATA)
   AddLine State, "  store ptr %data, ptr %datap"
   AddLine State, "  store i64 0, ptr %i"
   AddLine State, "  br label %fillloop"
+  'Each dimension's bounds: UBE's 64-bit ones, and the SAFEARRAY's 32 bits of them (the last dimension first).
   AddLine State, "fillloop:"
   AddLine State, "  %fi = load i64, ptr %i"
   AddLine State, "  %fmore = icmp slt i64 %fi, %dims"
@@ -2870,12 +2923,22 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  %fup = load i64, ptr %fupp"
   AddLine State, "  %fdiff = sub i64 %fup, %flow"
   AddLine State, "  %fcount = add i64 %fdiff, 1"
-  AddLine State, "  %foff = mul i64 %fi, 16"
-  AddLine State, "  %foff2 = add i64 %foff, 48"
+  AddLine State, "  %foff = mul i64 %fi, " & CStr(BLOCK_BOUND_STEP)
+  AddLine State, "  %foff2 = add i64 %foff, " & CStr(BLOCK_BOUNDS)
   AddLine State, "  %fbp = getelementptr i8, ptr %block, i64 %foff2"
   AddLine State, "  store i64 %flow, ptr %fbp"
   AddLine State, "  %fcp = getelementptr i8, ptr %fbp, i64 8"
   AddLine State, "  store i64 %fcount, ptr %fcp"
+  AddLine State, "  %frev = sub i64 %dims, %fi"
+  AddLine State, "  %frev1 = sub i64 %frev, 1"
+  AddLine State, "  %fsoff = mul i64 %frev1, 8"
+  AddLine State, "  %fsoff2 = add i64 %fsoff, " & CStr(BLOCK_SAFE_BOUNDS)
+  AddLine State, "  %fsp = getelementptr i8, ptr %block, i64 %fsoff2"
+  AddLine State, "  %fcount32 = trunc i64 %fcount to i32"
+  AddLine State, "  store i32 %fcount32, ptr %fsp"
+  AddLine State, "  %fslp = getelementptr i8, ptr %fsp, i64 4"
+  AddLine State, "  %flow32 = trunc i64 %flow to i32"
+  AddLine State, "  store i32 %flow32, ptr %fslp"
   AddLine State, "  %fnext = add i64 %fi, 1"
   AddLine State, "  store i64 %fnext, ptr %i"
   AddLine State, "  br label %fillloop"
@@ -2884,12 +2947,12 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  %copies = and i1 %keep, %notgrown"
   AddLine State, "  br i1 %copies, label %copyold, label %done"
   AddLine State, "copyold:"
-  AddLine State, "  %oldtotalp = getelementptr i8, ptr %old, i64 8"
+  AddLine State, "  %oldtotalp = getelementptr i8, ptr %old, i64 " & CStr(BLOCK_TOTAL)
   AddLine State, "  %oldtotal = load i64, ptr %oldtotalp"
   AddLine State, "  %fewer = icmp ult i64 %oldtotal, %t64"
   AddLine State, "  %kept = select i1 %fewer, i64 %oldtotal, i64 %t64"
   AddLine State, "  %keptbytes = mul i64 %kept, %size"
-  AddLine State, "  %olddatap = getelementptr i8, ptr %old, i64 32"
+  AddLine State, "  %olddatap = getelementptr i8, ptr %old, i64 " & CStr(BLOCK_DATA)
   AddLine State, "  %olddata = load ptr, ptr %olddatap"
   AddLine State, "  call void @llvm.memmove.p0.p0.i64(ptr %data, ptr %olddata, i64 %keptbytes, i1 false)"
   AddLine State, "  %wantkept = icmp ne ptr %oldout, null"
@@ -2898,7 +2961,7 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  store ptr %old, ptr %oldout"
   AddLine State, "  br label %done"
   AddLine State, "freekept:"
-  AddLine State, "  call void @ube.heap.free(ptr %old)"
+  AddLine State, "  call void @ube.array.free(ptr %old)"
   AddLine State, "  br label %done"
   AddLine State, "done:"
   AddLine State, "  store ptr %block, ptr %place"
@@ -2916,12 +2979,12 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  %set = icmp ne ptr %block, null"
   AddLine State, "  br i1 %set, label %guard, label %done"
   AddLine State, "guard:"
-  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 40"
-  AddLine State, "  %locks = load i64, ptr %locksp"
-  AddLine State, "  %locked = icmp ne i64 %locks, 0"
+  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_LOCKS)
+  AddLine State, "  %locks = load i32, ptr %locksp"
+  AddLine State, "  %locked = icmp ne i32 %locks, 0"
   AddLine State, "  br i1 %locked, label %busy, label %kind"
   AddLine State, "kind:"
-  AddLine State, "  %flagsp = getelementptr i8, ptr %block, i64 24"
+  AddLine State, "  %flagsp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_FLAGS)
   AddLine State, "  %flags = load i64, ptr %flagsp"
   AddLine State, "  %fixed = icmp ne i64 %flags, 0"
   AddLine State, "  %wantold = icmp ne ptr %oldout, null"
@@ -2932,12 +2995,12 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  store ptr %block, ptr %oldout"
   AddLine State, "  ret i32 0"
   AddLine State, "zero:"
-  AddLine State, "  %totalp = getelementptr i8, ptr %block, i64 8"
+  AddLine State, "  %totalp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_TOTAL)
   AddLine State, "  %total = load i64, ptr %totalp"
-  AddLine State, "  %sizep = getelementptr i8, ptr %block, i64 16"
+  AddLine State, "  %sizep = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_SIZE)
   AddLine State, "  %size = load i64, ptr %sizep"
   AddLine State, "  %bytes = mul i64 %total, %size"
-  AddLine State, "  %datap = getelementptr i8, ptr %block, i64 32"
+  AddLine State, "  %datap = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_DATA)
   AddLine State, "  %data = load ptr, ptr %datap"
   AddLine State, "  call void @llvm.memset.p0.i64(ptr %data, i8 0, i64 %bytes, i1 false)"
   AddLine State, "  ret i32 0"
@@ -2948,7 +3011,7 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  store ptr %block, ptr %oldout"
   AddLine State, "  br label %done"
   AddLine State, "free:"
-  AddLine State, "  call void @ube.heap.free(ptr %block)"
+  AddLine State, "  call void @ube.array.free(ptr %block)"
   AddLine State, "  br label %done"
   AddLine State, "done:"
   AddLine State, "  ret i32 0"
@@ -2959,12 +3022,18 @@ Private Sub EmitArrayRoutines(State As EmitState)
   'locked; null without memory.
   AddLine State, "define internal ptr @ube.array.clone(ptr %block) nounwind {"
   AddLine State, "entry:"
-  AddLine State, "  %dims = load i64, ptr %block"
-  AddLine State, "  %headdims = mul i64 %dims, 16"
-  AddLine State, "  %head = add i64 %headdims, 48"
-  AddLine State, "  %totalp = getelementptr i8, ptr %block, i64 8"
+  AddLine State, "  %dims16 = load i16, ptr %block"
+  AddLine State, "  %dims = zext i16 %dims16 to i64"
+  AddLine State, "  %leaddims = mul i64 %dims, " & CStr(BLOCK_BOUND_SIZE)
+  AddLine State, "  %lead = add i64 %leaddims, " & CStr(BLOCK_LEAD_FIXED)
+  AddLine State, "  %safedims = mul i64 %dims, 8"
+  AddLine State, "  %safe = add i64 %safedims, " & CStr(BLOCK_SAFE_BOUNDS)
+  AddLine State, "  %head0 = add i64 %lead, %safe"
+  AddLine State, "  %head15 = add i64 %head0, 15"
+  AddLine State, "  %head = and i64 %head15, -16"
+  AddLine State, "  %totalp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_TOTAL)
   AddLine State, "  %total = load i64, ptr %totalp"
-  AddLine State, "  %sizep = getelementptr i8, ptr %block, i64 16"
+  AddLine State, "  %sizep = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_SIZE)
   AddLine State, "  %size = load i64, ptr %sizep"
   AddLine State, "  %databytes = mul i64 %total, %size"
   AddLine State, "  %all = add i64 %head, %databytes"
@@ -2974,33 +3043,39 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "none:"
   AddLine State, "  ret ptr null"
   AddLine State, "copy:"
-  AddLine State, "  call void @llvm.memmove.p0.p0.i64(ptr %new, ptr %block, i64 %head, i1 false)"
-  AddLine State, "  %olddatap = getelementptr i8, ptr %block, i64 32"
+  AddLine State, "  %back = sub i64 0, %lead"
+  AddLine State, "  %start = getelementptr i8, ptr %block, i64 %back"
+  AddLine State, "  call void @llvm.memmove.p0.p0.i64(ptr %new, ptr %start, i64 %head0, i1 false)"
+  AddLine State, "  %newblock = getelementptr i8, ptr %new, i64 %lead"
+  AddLine State, "  %newleadp = getelementptr i8, ptr %newblock, i64 " & CStr(BLOCK_LEAD)
+  AddLine State, "  store i64 %lead, ptr %newleadp"
+  AddLine State, "  %olddatap = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_DATA)
   AddLine State, "  %olddata = load ptr, ptr %olddatap"
   AddLine State, "  %newdata = getelementptr i8, ptr %new, i64 %head"
   AddLine State, "  call void @llvm.memmove.p0.p0.i64(ptr %newdata, ptr %olddata, i64 %databytes, i1 false)"
-  AddLine State, "  %newdatap = getelementptr i8, ptr %new, i64 32"
+  AddLine State, "  %newdatap = getelementptr i8, ptr %newblock, i64 " & CStr(BLOCK_DATA)
   AddLine State, "  store ptr %newdata, ptr %newdatap"
-  AddLine State, "  %flagsp = getelementptr i8, ptr %new, i64 24"
+  AddLine State, "  %flagsp = getelementptr i8, ptr %newblock, i64 " & CStr(BLOCK_FLAGS)
   AddLine State, "  store i64 0, ptr %flagsp"
-  AddLine State, "  %locksp = getelementptr i8, ptr %new, i64 40"
-  AddLine State, "  store i64 0, ptr %locksp"
-  AddLine State, "  ret ptr %new"
+  AddLine State, "  %locksp = getelementptr i8, ptr %newblock, i64 " & CStr(BLOCK_LOCKS)
+  AddLine State, "  store i32 0, ptr %locksp"
+  AddLine State, "  ret ptr %newblock"
   AddLine State, "}"
   'i32 @ube.array.bytes(ptr place, i64 text) gives the array at place the bytes of a String (text: the address
   'of its characters, 0 for ""), from 0: one dimension, elements of 1 byte; none for "" (bounds 0 To -1, VB6).
-  'Returns 0, 10 (locked, or a fixed array's block) or 7 (no memory, the old elements kept).
+  'Returns 0, 10 (locked, or a fixed array's block) or 7 (no memory, the old elements kept). Its block: the lead
+  'of one dimension (64), the SAFEARRAY part (32), the bytes.
   AddLine State, "define internal i32 @ube.array.bytes(ptr %place, i64 %text) nounwind {"
   AddLine State, "entry:"
   AddLine State, "  %old = load ptr, ptr %place"
   AddLine State, "  %hasold = icmp ne ptr %old, null"
   AddLine State, "  br i1 %hasold, label %guard, label %size"
   AddLine State, "guard:"
-  AddLine State, "  %locksp = getelementptr i8, ptr %old, i64 40"
-  AddLine State, "  %locks = load i64, ptr %locksp"
-  AddLine State, "  %flagsp = getelementptr i8, ptr %old, i64 24"
+  AddLine State, "  %locksp = getelementptr i8, ptr %old, i64 " & CStr(BLOCK_LOCKS)
+  AddLine State, "  %locks = load i32, ptr %locksp"
+  AddLine State, "  %flagsp = getelementptr i8, ptr %old, i64 " & CStr(BLOCK_FLAGS)
   AddLine State, "  %flags = load i64, ptr %flagsp"
-  AddLine State, "  %islocked = icmp ne i64 %locks, 0"
+  AddLine State, "  %islocked = icmp ne i32 %locks, 0"
   AddLine State, "  %isfixed = icmp ne i64 %flags, 0"
   AddLine State, "  %busy = or i1 %islocked, %isfixed"
   AddLine State, "  br i1 %busy, label %locked, label %size"
@@ -3015,21 +3090,29 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  br label %make"
   AddLine State, "make:"
   AddLine State, "  %bytes = phi i64 [ 0, %size ], [ %unitbytes, %length ]"
-  AddLine State, "  %all = add i64 %bytes, 64"
-  AddLine State, "  %block = call ptr @ube.heap.allocate(i64 %all)"
-  AddLine State, "  %got = icmp ne ptr %block, null"
+  AddLine State, "  %all = add i64 %bytes, " & CStr(BLOCK_LEAD_FIXED + BLOCK_BOUND_SIZE + BLOCK_SAFE_BOUNDS + 8)
+  AddLine State, "  %start = call ptr @ube.heap.allocate(i64 %all)"
+  AddLine State, "  %got = icmp ne ptr %start, null"
   AddLine State, "  br i1 %got, label %fill, label %nomemory"
   AddLine State, "fill:"
-  AddLine State, "  store i64 1, ptr %block"
-  AddLine State, "  %totalp = getelementptr i8, ptr %block, i64 8"
+  AddLine State, "  %block = getelementptr i8, ptr %start, i64 " & CStr(BLOCK_LEAD_FIXED + BLOCK_BOUND_SIZE)
+  AddLine State, "  store i16 1, ptr %block"
+  AddLine State, "  %safesizep = getelementptr i8, ptr %block, i64 4"
+  AddLine State, "  store i32 1, ptr %safesizep"
+  AddLine State, "  %totalp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_TOTAL)
   AddLine State, "  store i64 %bytes, ptr %totalp"
-  AddLine State, "  %sizep = getelementptr i8, ptr %block, i64 16"
+  AddLine State, "  %sizep = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_SIZE)
   AddLine State, "  store i64 1, ptr %sizep"
-  AddLine State, "  %data = getelementptr i8, ptr %block, i64 64"
-  AddLine State, "  %datap = getelementptr i8, ptr %block, i64 32"
+  AddLine State, "  %leadp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_LEAD)
+  AddLine State, "  store i64 " & CStr(BLOCK_LEAD_FIXED + BLOCK_BOUND_SIZE) & ", ptr %leadp"
+  AddLine State, "  %data = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_SAFE_BOUNDS + 8)
+  AddLine State, "  %datap = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_DATA)
   AddLine State, "  store ptr %data, ptr %datap"
-  AddLine State, "  %countp = getelementptr i8, ptr %block, i64 56"
+  AddLine State, "  %countp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_BOUNDS + 8)
   AddLine State, "  store i64 %bytes, ptr %countp"
+  AddLine State, "  %safecountp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_SAFE_BOUNDS)
+  AddLine State, "  %bytes32 = trunc i64 %bytes to i32"
+  AddLine State, "  store i32 %bytes32, ptr %safecountp"
   AddLine State, "  br i1 %empty, label %release, label %copy"
   AddLine State, "copy:"
   AddLine State, "  call void @llvm.memmove.p0.p0.i64(ptr %data, ptr %chars, i64 %bytes, i1 false)"
@@ -3037,7 +3120,7 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "release:"
   AddLine State, "  br i1 %hasold, label %freeold, label %done"
   AddLine State, "freeold:"
-  AddLine State, "  call void @ube.heap.free(ptr %old)"
+  AddLine State, "  call void @ube.array.free(ptr %old)"
   AddLine State, "  br label %done"
   AddLine State, "done:"
   AddLine State, "  store ptr %block, ptr %place"
@@ -3050,10 +3133,10 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "define internal void @ube.array.lock(ptr %slot, ptr %block) nounwind {"
   AddLine State, "entry:"
   AddLine State, "  store ptr %block, ptr %slot"
-  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 40"
-  AddLine State, "  %locks = load i64, ptr %locksp"
-  AddLine State, "  %more = add i64 %locks, 1"
-  AddLine State, "  store i64 %more, ptr %locksp"
+  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_LOCKS)
+  AddLine State, "  %locks = load i32, ptr %locksp"
+  AddLine State, "  %more = add i32 %locks, 1"
+  AddLine State, "  store i32 %more, ptr %locksp"
   AddLine State, "  ret void"
   AddLine State, "}"
   AddLine State, "define internal void @ube.array.unlock(ptr %slot) nounwind {"
@@ -3063,10 +3146,10 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  br i1 %set, label %unlock, label %done"
   AddLine State, "unlock:"
   AddLine State, "  store ptr null, ptr %slot"
-  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 40"
-  AddLine State, "  %locks = load i64, ptr %locksp"
-  AddLine State, "  %fewer = sub i64 %locks, 1"
-  AddLine State, "  store i64 %fewer, ptr %locksp"
+  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_LOCKS)
+  AddLine State, "  %locks = load i32, ptr %locksp"
+  AddLine State, "  %fewer = sub i32 %locks, 1"
+  AddLine State, "  store i32 %fewer, ptr %locksp"
   AddLine State, "  br label %done"
   AddLine State, "done:"
   AddLine State, "  ret void"
@@ -5912,9 +5995,9 @@ Private Sub EmitReleaseDynamicElements(Unit As SourceUnit, State As EmitState, B
   AddLine State, "  " & Temp & ".has = icmp ne ptr " & Temp & ".block, null"
   AddLine State, "  br i1 " & Temp & ".has, label %" & Mid$(Temp, 2) & ".release, label %" & Mid$(Temp, 2) & ".after"
   AddLine State, Mid$(Temp, 2) & ".release:"
-  AddLine State, "  " & Temp & ".totalp = getelementptr i8, ptr " & Temp & ".block, i64 8"
+  AddLine State, "  " & Temp & ".totalp = getelementptr i8, ptr " & Temp & ".block, i64 " & CStr(BLOCK_TOTAL)
   AddLine State, "  " & Temp & ".total = load i64, ptr " & Temp & ".totalp"
-  AddLine State, "  " & Temp & ".datap = getelementptr i8, ptr " & Temp & ".block, i64 32"
+  AddLine State, "  " & Temp & ".datap = getelementptr i8, ptr " & Temp & ".block, i64 " & CStr(BLOCK_DATA)
   AddLine State, "  " & Temp & ".data = load ptr, ptr " & Temp & ".datap"
   EmitReleaseElements Unit, State, DimNode, Temp & ".data", "0", Temp & ".total", False
   AddLine State, "  br label %" & Mid$(Temp, 2) & ".after"
@@ -6429,18 +6512,18 @@ Private Sub EmitDynamicMemberWalk(Unit As SourceUnit, State As EmitState, ByVal 
     AddLine State, "  br i1 " & Name & ".has, label %" & Label & ".take, label %" & Label & ".done"
     AddLine State, Label & ".take:"
     AddLine State, "  store ptr null, ptr " & Place
-    AddLine State, "  " & Name & ".locksp = getelementptr i8, ptr " & Name & ".block, i64 40"
-    AddLine State, "  " & Name & ".locks = load i64, ptr " & Name & ".locksp"
-    AddLine State, "  " & Name & ".locked = icmp ne i64 " & Name & ".locks, 0"
+    AddLine State, "  " & Name & ".locksp = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(BLOCK_LOCKS)
+    AddLine State, "  " & Name & ".locks = load i32, ptr " & Name & ".locksp"
+    AddLine State, "  " & Name & ".locked = icmp ne i32 " & Name & ".locks, 0"
     AddLine State, "  br i1 " & Name & ".locked, label %" & Label & ".done, label %" & Label & ".release"
     AddLine State, Label & ".release:"
     Block = Name & ".block"
   End If
   If ElementsNeedRelease(Unit, Member) Then
     'Each element: a String or a record (EmitStringOrRecord); a block of UBE's library may have none (Split).
-    AddLine State, "  " & Name & ".totalp = getelementptr i8, ptr " & Block & ", i64 8"
+    AddLine State, "  " & Name & ".totalp = getelementptr i8, ptr " & Block & ", i64 " & CStr(BLOCK_TOTAL)
     AddLine State, "  " & Name & ".total = load i64, ptr " & Name & ".totalp"
-    AddLine State, "  " & Name & ".datap = getelementptr i8, ptr " & Block & ", i64 32"
+    AddLine State, "  " & Name & ".datap = getelementptr i8, ptr " & Block & ", i64 " & CStr(BLOCK_DATA)
     AddLine State, "  " & Name & ".data = load ptr, ptr " & Name & ".datap"
     AddLine State, "  " & Name & ".any = icmp ne i64 " & Name & ".total, 0"
     AddLine State, "  br i1 " & Name & ".any, label %" & Label & ".elements, label %" & Label & ".walked"
@@ -6454,7 +6537,7 @@ Private Sub EmitDynamicMemberWalk(Unit As SourceUnit, State As EmitState, ByVal 
     AddLine State, "  br label %" & Label & ".walked"
     AddLine State, Label & ".walked:"
   End If
-  If Not IsCopy Then AddLine State, "  call void @ube.heap.free(ptr " & Name & ".block)"
+  If Not IsCopy Then AddLine State, "  call void @ube.array.free(ptr " & Name & ".block)"
   AddLine State, "  br label %" & Label & ".done"
   AddLine State, Label & ".done:"
 End Sub
@@ -6555,9 +6638,9 @@ Private Sub EmitRecordCopy(Unit As SourceUnit, State As EmitState, ByVal TypeNod
     AddLine State, "  br i1 " & Name & ".guarded, label %" & Label & ".guard, label %" & Label & ".free"
     AddLine State, Label & ".guard:"
     AddLine State, "  " & Name & ".blockp = inttoptr i64 " & Name & ".oldnumber to ptr"
-    AddLine State, "  " & Name & ".locksp = getelementptr i8, ptr " & Name & ".blockp, i64 40"
-    AddLine State, "  " & Name & ".locks = load i64, ptr " & Name & ".locksp"
-    AddLine State, "  " & Name & ".inuse = icmp ne i64 " & Name & ".locks, 0"
+    AddLine State, "  " & Name & ".locksp = getelementptr i8, ptr " & Name & ".blockp, i64 " & CStr(BLOCK_LOCKS)
+    AddLine State, "  " & Name & ".locks = load i32, ptr " & Name & ".locksp"
+    AddLine State, "  " & Name & ".inuse = icmp ne i32 " & Name & ".locks, 0"
     AddLine State, "  br i1 " & Name & ".inuse, label %" & Label & ".refused, label %" & Label & ".free"
     AddLine State, Label & ".refused:"
     EmitSetError State, ERROR_LOCKED
@@ -8091,12 +8174,12 @@ Private Sub EmitArraySet(Unit As SourceUnit, State As EmitState, ByVal Statement
   AddLine State, "  " & Name & ".has = icmp ne ptr " & Name & ".old, null"
   AddLine State, "  br i1 " & Name & ".has, label %" & Label & ".guard, label %" & Label & ".copy"
   AddLine State, Label & ".guard:"
-  AddLine State, "  " & Name & ".locksp = getelementptr i8, ptr " & Name & ".old, i64 40"
-  AddLine State, "  " & Name & ".locks = load i64, ptr " & Name & ".locksp"
-  AddLine State, "  " & Name & ".locked = icmp ne i64 " & Name & ".locks, 0"
+  AddLine State, "  " & Name & ".locksp = getelementptr i8, ptr " & Name & ".old, i64 " & CStr(BLOCK_LOCKS)
+  AddLine State, "  " & Name & ".locks = load i32, ptr " & Name & ".locksp"
+  AddLine State, "  " & Name & ".locked = icmp ne i32 " & Name & ".locks, 0"
   AddLine State, "  br i1 " & Name & ".locked, label %" & Prefix & ".locked, label %" & Label & ".fixed"
   AddLine State, Label & ".fixed:"
-  AddLine State, "  " & Name & ".flagsp = getelementptr i8, ptr " & Name & ".old, i64 24"
+  AddLine State, "  " & Name & ".flagsp = getelementptr i8, ptr " & Name & ".old, i64 " & CStr(BLOCK_FLAGS)
   AddLine State, "  " & Name & ".flags = load i64, ptr " & Name & ".flagsp"
   AddLine State, "  " & Name & ".isfixed = icmp ne i64 " & Name & ".flags, 0"
   AddLine State, "  br i1 " & Name & ".isfixed, label %" & Prefix & ".mismatch, label %" & Label & ".copy"
@@ -8114,7 +8197,7 @@ Private Sub EmitArraySet(Unit As SourceUnit, State As EmitState, ByVal Statement
   Else
     AddLine State, "  br i1 " & Name & ".has, label %" & Label & ".free, label %" & Label & ".after"
     AddLine State, Label & ".free:"
-    AddLine State, "  call void @ube.heap.free(ptr " & Name & ".old)"
+    AddLine State, "  call void @ube.array.free(ptr " & Name & ".old)"
     AddLine State, "  br label %" & Label & ".after"
     AddLine State, Label & ".after:"
   End If
@@ -8149,9 +8232,9 @@ Private Sub EmitElementsClassCheck(Unit As SourceUnit, State As EmitState, ByVal
   AddLine State, "  " & Name & ".none = icmp eq ptr " & Name & ".block, null"
   AddLine State, "  br i1 " & Name & ".none, label %" & Label & ".done, label %" & Label & ".start"
   AddLine State, Label & ".start:"
-  AddLine State, "  " & Name & ".countp = getelementptr i8, ptr " & Name & ".block, i64 8"
+  AddLine State, "  " & Name & ".countp = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(BLOCK_TOTAL)
   AddLine State, "  " & Name & ".count = load i64, ptr " & Name & ".countp"
-  AddLine State, "  " & Name & ".itemsp = getelementptr i8, ptr " & Name & ".block, i64 32"
+  AddLine State, "  " & Name & ".itemsp = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(BLOCK_DATA)
   AddLine State, "  " & Name & ".items = load ptr, ptr " & Name & ".itemsp"
   AddLine State, "  " & Name & ".class = getelementptr i8, ptr @m" & CStr(Unit.Nodes(ClassNode).Flags) & ".table, i64 8"
   AddLine State, "  br label %" & Label & ".test"
@@ -8220,12 +8303,12 @@ Private Sub EmitArrayTake(Unit As SourceUnit, State As EmitState, ByVal Statemen
   AddLine State, "  " & Name & ".has = icmp ne ptr " & Name & ".old, null"
   AddLine State, "  br i1 " & Name & ".has, label %" & Label & ".guard, label %" & Label & ".take"
   AddLine State, Label & ".guard:"
-  AddLine State, "  " & Name & ".locksp = getelementptr i8, ptr " & Name & ".old, i64 40"
-  AddLine State, "  " & Name & ".locks = load i64, ptr " & Name & ".locksp"
-  AddLine State, "  " & Name & ".locked = icmp ne i64 " & Name & ".locks, 0"
+  AddLine State, "  " & Name & ".locksp = getelementptr i8, ptr " & Name & ".old, i64 " & CStr(BLOCK_LOCKS)
+  AddLine State, "  " & Name & ".locks = load i32, ptr " & Name & ".locksp"
+  AddLine State, "  " & Name & ".locked = icmp ne i32 " & Name & ".locks, 0"
   AddLine State, "  br i1 " & Name & ".locked, label %" & Prefix & ".takelocked, label %" & Label & ".fixed"
   AddLine State, Label & ".fixed:"
-  AddLine State, "  " & Name & ".flagsp = getelementptr i8, ptr " & Name & ".old, i64 24"
+  AddLine State, "  " & Name & ".flagsp = getelementptr i8, ptr " & Name & ".old, i64 " & CStr(BLOCK_FLAGS)
   AddLine State, "  " & Name & ".flags = load i64, ptr " & Name & ".flagsp"
   AddLine State, "  " & Name & ".isfixed = icmp ne i64 " & Name & ".flags, 0"
   AddLine State, "  br i1 " & Name & ".isfixed, label %" & Prefix & ".takemismatch, label %" & Label & ".take"
@@ -8237,7 +8320,7 @@ Private Sub EmitArrayTake(Unit As SourceUnit, State As EmitState, ByVal Statemen
   Else
     AddLine State, "  br i1 " & Name & ".has, label %" & Label & ".free, label %" & Label & ".after"
     AddLine State, Label & ".free:"
-    AddLine State, "  call void @ube.heap.free(ptr " & Name & ".old)"
+    AddLine State, "  call void @ube.array.free(ptr " & Name & ".old)"
     AddLine State, "  br label %" & Label & ".after"
     AddLine State, Label & ".after:"
   End If
@@ -8272,7 +8355,7 @@ Private Sub EmitReleaseBlockAt(Unit As SourceUnit, State As EmitState, ByVal Dim
     AddLine State, "  " & Name & ".has = icmp ne ptr " & Name & ".block, null"
     AddLine State, "  br i1 " & Name & ".has, label %" & Label & ".free, label %" & Label & ".after"
     AddLine State, Label & ".free:"
-    AddLine State, "  call void @ube.heap.free(ptr " & Name & ".block)"
+    AddLine State, "  call void @ube.array.free(ptr " & Name & ".block)"
     AddLine State, "  br label %" & Label & ".after"
     AddLine State, Label & ".after:"
   End If
@@ -8486,9 +8569,9 @@ Private Sub EmitEraseVariant(Unit As SourceUnit, State As EmitState, ByVal State
   AddLine State, "  br i1 " & Name & ".has, label %" & Mid$(Name, 2) & ".guard, label %" & Mid$(Name, 2) & ".free"
   AddLine State, Mid$(Name, 2) & ".guard:"
   AddLine State, "  " & Name & ".blockp = inttoptr i64 " & Name & ".block to ptr"
-  AddLine State, "  " & Name & ".locksp = getelementptr i8, ptr " & Name & ".blockp, i64 40"
-  AddLine State, "  " & Name & ".locks = load i64, ptr " & Name & ".locksp"
-  AddLine State, "  " & Name & ".inuse = icmp ne i64 " & Name & ".locks, 0"
+  AddLine State, "  " & Name & ".locksp = getelementptr i8, ptr " & Name & ".blockp, i64 " & CStr(BLOCK_LOCKS)
+  AddLine State, "  " & Name & ".locks = load i32, ptr " & Name & ".locksp"
+  AddLine State, "  " & Name & ".inuse = icmp ne i32 " & Name & ".locks, 0"
   AddLine State, "  br i1 " & Name & ".inuse, label %" & Prefix & ".locked, label %" & Mid$(Name, 2) & ".free"
   AddLine State, Mid$(Name, 2) & ".free:"
   AddLine State, "  store i64 0, ptr " & Name & ".numberp"
@@ -8520,14 +8603,14 @@ Private Sub EmitReleaseOld(Unit As SourceUnit, State As EmitState, ByVal DimNode
   AddLine State, "  " & Name & ".has = icmp ne ptr " & Name & ".block, null"
   AddLine State, "  br i1 " & Name & ".has, label %" & Label & ".release, label %" & Label & ".after"
   AddLine State, Label & ".release:"
-  AddLine State, "  " & Name & ".totalp = getelementptr i8, ptr " & Name & ".block, i64 8"
+  AddLine State, "  " & Name & ".totalp = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(BLOCK_TOTAL)
   AddLine State, "  " & Name & ".total = load i64, ptr " & Name & ".totalp"
-  AddLine State, "  " & Name & ".datap = getelementptr i8, ptr " & Name & ".block, i64 32"
+  AddLine State, "  " & Name & ".datap = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(BLOCK_DATA)
   AddLine State, "  " & Name & ".data = load ptr, ptr " & Name & ".datap"
   If Keeps Then
     'ReDim Preserve gave back the old block only after it took over as many elements as both have.
     AddLine State, "  " & Name & ".new = load ptr, ptr " & Place
-    AddLine State, "  " & Name & ".newtotalp = getelementptr i8, ptr " & Name & ".new, i64 8"
+    AddLine State, "  " & Name & ".newtotalp = getelementptr i8, ptr " & Name & ".new, i64 " & CStr(BLOCK_TOTAL)
     AddLine State, "  " & Name & ".newtotal = load i64, ptr " & Name & ".newtotalp"
     AddLine State, "  " & Name & ".fewer = icmp ult i64 " & Name & ".newtotal, " & Name & ".total"
     AddLine State, "  " & Name & ".start = select i1 " & Name & ".fewer, i64 " & Name & ".newtotal, i64 " & Name & ".total"
@@ -8536,18 +8619,18 @@ Private Sub EmitReleaseOld(Unit As SourceUnit, State As EmitState, ByVal DimNode
     Start = "0"
   End If
   EmitReleaseElements Unit, State, DimNode, Name & ".data", Start, Name & ".total", False
-  AddLine State, "  " & Name & ".flagsp = getelementptr i8, ptr " & Name & ".block, i64 24"
+  AddLine State, "  " & Name & ".flagsp = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(BLOCK_FLAGS)
   AddLine State, "  " & Name & ".flags = load i64, ptr " & Name & ".flagsp"
   AddLine State, "  " & Name & ".fixed = icmp ne i64 " & Name & ".flags, 0"
   AddLine State, "  br i1 " & Name & ".fixed, label %" & Label & ".zero, label %" & Label & ".free"
   AddLine State, Label & ".zero:"
-  AddLine State, "  " & Name & ".sizep = getelementptr i8, ptr " & Name & ".block, i64 16"
+  AddLine State, "  " & Name & ".sizep = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(BLOCK_SIZE)
   AddLine State, "  " & Name & ".size = load i64, ptr " & Name & ".sizep"
   AddLine State, "  " & Name & ".bytes = mul i64 " & Name & ".total, " & Name & ".size"
   AddLine State, "  call void @llvm.memset.p0.i64(ptr " & Name & ".data, i8 0, i64 " & Name & ".bytes, i1 false)"
   AddLine State, "  br label %" & Label & ".after"
   AddLine State, Label & ".free:"
-  AddLine State, "  call void @ube.heap.free(ptr " & Name & ".block)"
+  AddLine State, "  call void @ube.array.free(ptr " & Name & ".block)"
   AddLine State, "  br label %" & Label & ".after"
   AddLine State, Label & ".after:"
 End Sub
@@ -8853,9 +8936,9 @@ Private Sub EmitVariantPut(Unit As SourceUnit, State As EmitState, ByVal Name As
   AddLine State, "  br i1 " & Name & ".guarded, label %" & Mid$(Name, 2) & ".guard, label %" & Mid$(Name, 2) & ".put"
   AddLine State, Mid$(Name, 2) & ".guard:"
   AddLine State, "  " & Name & ".blockp = inttoptr i64 " & Name & ".oldnumber to ptr"
-  AddLine State, "  " & Name & ".locksp = getelementptr i8, ptr " & Name & ".blockp, i64 40"
-  AddLine State, "  " & Name & ".locks = load i64, ptr " & Name & ".locksp"
-  AddLine State, "  " & Name & ".inuse = icmp ne i64 " & Name & ".locks, 0"
+  AddLine State, "  " & Name & ".locksp = getelementptr i8, ptr " & Name & ".blockp, i64 " & CStr(BLOCK_LOCKS)
+  AddLine State, "  " & Name & ".locks = load i32, ptr " & Name & ".locksp"
+  AddLine State, "  " & Name & ".inuse = icmp ne i32 " & Name & ".locks, 0"
   AddLine State, "  br i1 " & Name & ".inuse, label %" & Mid$(Name, 2) & ".refused, label %" & Mid$(Name, 2) & ".put"
   AddLine State, Mid$(Name, 2) & ".refused:"
   AddLine State, "  call void @ube.variant.discard(ptr %ctx, i16 " & KindValue & ", i64 " & Number & ", i64 " & Text & ", ptr " & State.FreeName & ")"
@@ -10200,11 +10283,11 @@ Private Sub EmitParamArrayReadAll(Unit As SourceUnit, State As EmitState, ByVal 
   State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Name & ".i = alloca i64"
   AddFrame State, 16
   AddLine State, "  " & Name & ".block = load ptr, ptr " & Place
-  AddLine State, "  " & Name & ".countp = getelementptr i8, ptr " & Name & ".block, i64 8"
+  AddLine State, "  " & Name & ".countp = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(BLOCK_TOTAL)
   AddLine State, "  " & Name & ".count = load i64, ptr " & Name & ".countp"
-  AddLine State, "  " & Name & ".datap = getelementptr i8, ptr " & Name & ".block, i64 32"
+  AddLine State, "  " & Name & ".datap = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(BLOCK_DATA)
   AddLine State, "  " & Name & ".data = load ptr, ptr " & Name & ".datap"
-  AddLine State, "  " & Name & ".linksp = getelementptr i8, ptr " & Name & ".block, i64 64"
+  AddLine State, "  " & Name & ".linksp = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(BLOCK_PARAM_LINKS)
   AddLine State, "  " & Name & ".links = load ptr, ptr " & Name & ".linksp"
   AddLine State, "  store i64 0, ptr " & Name & ".i"
   AddLine State, "  br label %" & Mid$(Name, 2) & ".loop"
@@ -10238,9 +10321,9 @@ Private Function EmitParamArrayLink(Unit As SourceUnit, State As EmitState, ByVa
 
   Name = NewTemp(State)
   AddLine State, "  " & Name & ".block = load ptr, ptr " & VariableName(Unit, DimNode)
-  AddLine State, "  " & Name & ".linksp = getelementptr i8, ptr " & Name & ".block, i64 64"
+  AddLine State, "  " & Name & ".linksp = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(BLOCK_PARAM_LINKS)
   AddLine State, "  " & Name & ".links = load ptr, ptr " & Name & ".linksp"
-  AddLine State, "  " & Name & ".datap = getelementptr i8, ptr " & Name & ".block, i64 32"
+  AddLine State, "  " & Name & ".datap = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(BLOCK_DATA)
   AddLine State, "  " & Name & ".data = load ptr, ptr " & Name & ".datap"
   AddLine State, "  " & Name & ".from = ptrtoint ptr " & Name & ".data to i64"
   AddLine State, "  " & Name & ".to = ptrtoint ptr " & Address & " to i64"
@@ -10446,8 +10529,6 @@ Private Function ParamArrayPlace(Unit As SourceUnit, State As EmitState, ByVal C
   Dim Block As String
   Dim Count As Long
   Dim Argument As Long
-  Dim Index As Long
-  Dim Item As String
 
   Block = "%pa" & CStr(CallNode)
   ParamArrayPlace = Block & ".place"
@@ -10458,34 +10539,27 @@ Private Function ParamArrayPlace(Unit As SourceUnit, State As EmitState, ByVal C
     If IsParamArrayArgument(Unit, Argument) Then Count = (Count + 1)
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
-  State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Block & " = alloca [9 x i64], align 16" & vbLf & _
+  'The block (BLOCK_LOCKS): one dimension, so 64 bytes before its SAFEARRAY part (32 bytes), then the links.
+  State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Block & ".s = alloca [13 x i64], align 16" & vbLf & _
+    "  call void @llvm.memset.p0.i64(ptr " & Block & ".s, i8 0, i64 104, i1 false)" & vbLf & _
+    "  " & Block & " = getelementptr i8, ptr " & Block & ".s, i64 " & CStr(BLOCK_LEAD_FIXED + BLOCK_BOUND_SIZE) & vbLf & _
     "  " & Block & ".e = alloca [" & CStr(Count) & " x [3 x i64]], align 8" & vbLf & _
     "  call void @llvm.memset.p0.i64(ptr " & Block & ".e, i8 0, i64 " & CStr(24 * Count) & ", i1 false)" & vbLf & _
     "  " & Block & ".k = alloca [" & CStr(Count) & " x ptr], align 8" & vbLf & _
-    "  call void @llvm.memset.p0.i64(ptr " & Block & ".k, i8 0, i64 " & CStr(8 * Count) & ", i1 false)" & vbLf & _
-    "  " & Block & ".i8 = getelementptr i64, ptr " & Block & ", i64 8" & vbLf & _
-    "  store ptr " & Block & ".k, ptr " & Block & ".i8" & vbLf & _
+    "  call void @llvm.memset.p0.i64(ptr " & Block & ".k, i8 0, i64 " & CStr(8 * Count) & ", i1 false)" & _
+    BlockFieldText(Block, BLOCK_PARAM_LINKS, "ptr", Block & ".k") & vbLf & _
     "  " & Block & ".place = alloca ptr" & vbLf & _
-    "  store ptr " & Block & ", ptr " & Block & ".place"
-  AddFrame State, (80 + (32 * Count) + 16)
-  For Index = 0 To 7
-    Select Case Index
-      Case 0, 3
-        Item = "1"
-      Case 1, 7
-        Item = CStr(Count)
-      Case 2
-        Item = "24"
-      Case Else
-        Item = "0"
-    End Select
-    State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Block & ".i" & CStr(Index) & " = getelementptr i64, ptr " & Block & ", i64 " & CStr(Index)
-    If (Index = 4) Then
-      State.EntryAllocas = State.EntryAllocas & vbLf & "  store ptr " & Block & ".e, ptr " & Block & ".i4"
-    Else
-      State.EntryAllocas = State.EntryAllocas & vbLf & "  store i64 " & Item & ", ptr " & Block & ".i" & CStr(Index)
-    End If
-  Next Index
+    "  store ptr " & Block & ", ptr " & Block & ".place" & _
+    BlockFieldText(Block, 0, "i16", "1") & _
+    BlockFieldText(Block, 4, "i32", "24") & _
+    BlockFieldText(Block, BLOCK_DATA, "ptr", Block & ".e") & _
+    BlockFieldText(Block, BLOCK_SAFE_BOUNDS, "i32", CStr(Count)) & _
+    BlockFieldText(Block, BLOCK_TOTAL, "i64", CStr(Count)) & _
+    BlockFieldText(Block, BLOCK_SIZE, "i64", "24") & _
+    BlockFieldText(Block, BLOCK_FLAGS, "i64", "1") & _
+    BlockFieldText(Block, BLOCK_LEAD, "i64", CStr(BLOCK_LEAD_FIXED + BLOCK_BOUND_SIZE)) & _
+    BlockFieldText(Block, (BLOCK_BOUNDS + 8), "i64", CStr(Count))
+  AddFrame State, (104 + (32 * Count) + 16)
 End Function
 
 'Returns the place of the element an argument for a ParamArray (Node; Index = its call, Offset = its place in
@@ -10530,6 +10604,7 @@ Private Function EmitArrayPlaceOf(Unit As SourceUnit, State As EmitState, ByVal 
   Dim Overflow As Boolean
   Dim Count As String
   Dim Elements As String
+  Dim Lead As Long
 
   'The array: a variable, or an array in a record (its name's Member).
   Variable = ArrayOf(Unit, NameNode)
@@ -10546,37 +10621,60 @@ Private Function EmitArrayPlaceOf(Unit As SourceUnit, State As EmitState, ByVal 
   Size = ElementBytes(Unit, Variable)
   Block = "%fx" & CStr(Owner)
   Place = Block & ".place"
-  State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Block & " = alloca [" & CStr(6 + (2 * Dims)) & " x i64], align 16" & _
+  'The block (BLOCK_LOCKS) before the SAFEARRAY part (lead), that part, all 0 at the start of the procedure.
+  Lead = (BLOCK_LEAD_FIXED + (BLOCK_BOUND_SIZE * Dims))
+  State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Block & ".s = alloca [" & CStr(9 + (3 * Dims)) & " x i64], align 16" & _
+    vbLf & "  call void @llvm.memset.p0.i64(ptr " & Block & ".s, i8 0, i64 " & CStr(72 + (24 * Dims)) & ", i1 false)" & _
+    vbLf & "  " & Block & " = getelementptr i8, ptr " & Block & ".s, i64 " & CStr(Lead) & _
     vbLf & "  " & Place & " = alloca ptr"
-  AddFrame State, (48 + (16 * Dims))
+  AddFrame State, (72 + (24 * Dims))
   AddFrame State, 16
-  EmitBlockItem State, Block, 0, CStr(Dims)
-  EmitBlockItem State, Block, 1, CStr(Unit.Nodes(Variable).Size \ Size)
-  EmitBlockItem State, Block, 2, CStr(Size)
-  EmitBlockItem State, Block, 3, "1"
-  AddLine State, "  " & Block & ".i4 = getelementptr i64, ptr " & Block & ", i64 4"
-  AddLine State, "  store ptr " & Elements & ", ptr " & Block & ".i4"
-  EmitBlockItem State, Block, 5, "0"
+  EmitBlockItem State, Block, 0, "i16", CStr(Dims)
+  EmitBlockItem State, Block, 4, "i32", CStr(Size)
+  EmitBlockItem State, Block, BLOCK_DATA, "ptr", Elements
+  EmitBlockItem State, Block, BLOCK_TOTAL, "i64", CStr(Unit.Nodes(Variable).Size \ Size)
+  EmitBlockItem State, Block, BLOCK_SIZE, "i64", CStr(Size)
+  EmitBlockItem State, Block, BLOCK_FLAGS, "i64", "1"
+  EmitBlockItem State, Block, BLOCK_LEAD, "i64", CStr(Lead)
   Bound = Unit.Nodes(Variable).Bounds
-  Index = 6
+  Index = 0
   Do While (Bound <> 0)
     Count = WholeSubtract(Unit.Nodes(Unit.Nodes(Bound).NextSibling).Value, Unit.Nodes(Bound).Value, Overflow)
     'True is -1: the count is upper - lower + 1.
     Count = WholeSubtract(Count, WholeFromBoolean(True), Overflow)
-    EmitBlockItem State, Block, Index, WholeToDecimal(Unit.Nodes(Bound).Value)
-    EmitBlockItem State, Block, (Index + 1), WholeToDecimal(Count)
-    Index = (Index + 2)
+    EmitBlockItem State, Block, (BLOCK_BOUNDS + (BLOCK_BOUND_STEP * Index)), "i64", WholeToDecimal(Unit.Nodes(Bound).Value)
+    EmitBlockItem State, Block, ((BLOCK_BOUNDS + 8) + (BLOCK_BOUND_STEP * Index)), "i64", WholeToDecimal(Count)
+    'The SAFEARRAY's 32 bits of them, the last dimension first.
+    EmitBlockItem State, Block, (BLOCK_SAFE_BOUNDS + (8 * ((Dims - 1) - Index))), "i32", WholeToDecimal(Count)
+    EmitBlockItem State, Block, ((BLOCK_SAFE_BOUNDS + 4) + (8 * ((Dims - 1) - Index))), "i32", WholeToDecimal(Unit.Nodes(Bound).Value)
+    Index = (Index + 1)
     Bound = Unit.Nodes(Unit.Nodes(Bound).NextSibling).NextSibling
   Loop
   AddLine State, "  store ptr " & Block & ", ptr " & Place
   EmitArrayPlaceOf = Place
 End Function
 
-'Stores an i64 (Value: a constant) as item Index of a block made for a call (EmitArrayPlace).
-Private Sub EmitBlockItem(State As EmitState, ByVal Block As String, ByVal Index As Long, ByVal Value As String)
-  AddLine State, "  " & Block & ".i" & CStr(Index) & " = getelementptr i64, ptr " & Block & ", i64 " & CStr(Index)
-  AddLine State, "  store i64 " & Value & ", ptr " & Block & ".i" & CStr(Index)
+'Stores a field (Value of the IR type FieldType; a constant, or a 32-bit field's whole number, cut to its 32 bits) at
+'Offset from a block made for a call (EmitArrayPlace).
+Private Sub EmitBlockItem(State As EmitState, ByVal Block As String, ByVal Offset As Long, ByVal FieldType As String, ByVal Value As String)
+  AddLine State, Mid$(BlockFieldText(Block, Offset, FieldType, Value), 2)
 End Sub
+
+'Returns the IR lines (each after a vbLf) that store a field of a block made for a call (EmitBlockItem): Value of
+'the IR type FieldType at Offset from Block; an i32's Value may be any 64-bit whole number, cut to its 32 bits. The
+'names are Block's, after the offset (".f" and the offset + 1000).
+Private Function BlockFieldText(ByVal Block As String, ByVal Offset As Long, ByVal FieldType As String, ByVal Value As String) As String
+  Dim Field As String
+
+  Field = Block & ".f" & CStr(Offset + 1000)
+  BlockFieldText = vbLf & "  " & Field & " = getelementptr i8, ptr " & Block & ", i64 " & CStr(Offset)
+  If (FieldType = "i32") Then
+    BlockFieldText = BlockFieldText & vbLf & "  " & Field & ".v = trunc i64 " & Value & " to i32" & _
+      vbLf & "  store i32 " & Field & ".v, ptr " & Field
+  Else
+    BlockFieldText = BlockFieldText & vbLf & "  store " & FieldType & " " & Value & ", ptr " & Field
+  End If
+End Function
 
 'Writes an Asm block (T40, NODE_ASM; LANGUAGE.md) as LLVM's inline assembly in Intel's form (modAsm's AsmBlockText
 'makes its text). Each variable it names is an operand (*m), one for each variable however often it is named: a
@@ -11067,7 +11165,8 @@ Private Function EmitDynamicElement(Unit As SourceUnit, State As EmitState, ByVa
   AddLine State, "  " & Name & ".set = icmp ne ptr " & Name & ".block, null"
   AddLine State, "  br i1 " & Name & ".set, label %" & Mid$(Name, 2) & ".isset, label %" & Prefix & ".bounds"
   AddLine State, Mid$(Name, 2) & ".isset:"
-  AddLine State, "  " & Name & ".dims = load i64, ptr " & Name & ".block"
+  AddLine State, "  " & Name & ".dims.16 = load i16, ptr " & Name & ".block"
+  AddLine State, "  " & Name & ".dims = zext i16 " & Name & ".dims.16 to i64"
   AddLine State, "  " & Name & ".same = icmp eq i64 " & Name & ".dims, " & CStr(Count)
   AddLine State, "  br i1 " & Name & ".same, label %" & Mid$(Name, 2) & ".shape, label %" & Prefix & ".bounds"
   AddLine State, Mid$(Name, 2) & ".shape:"
@@ -11076,9 +11175,9 @@ Private Function EmitDynamicElement(Unit As SourceUnit, State As EmitState, ByVa
   Argument = Unit.Nodes(Node).FirstChild
   Do While (Argument <> 0)
     Part = Name & ".d" & CStr(Dimension + 1)
-    AddLine State, "  " & Part & ".lowp = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(48 + (16 * Dimension))
+    AddLine State, "  " & Part & ".lowp = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(BLOCK_BOUNDS + (BLOCK_BOUND_STEP * Dimension))
     AddLine State, "  " & Part & ".first = load i64, ptr " & Part & ".lowp"
-    AddLine State, "  " & Part & ".countp = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(56 + (16 * Dimension))
+    AddLine State, "  " & Part & ".countp = getelementptr i8, ptr " & Name & ".block, i64 " & CStr((BLOCK_BOUNDS + 8) + (BLOCK_BOUND_STEP * Dimension))
     AddLine State, "  " & Part & ".count = load i64, ptr " & Part & ".countp"
     'In 64 bits: the index fits them (a Long128 is checked), is not below the first, and its distance from the
     'first is below the count (compared without a sign).
@@ -11107,7 +11206,7 @@ Private Function EmitDynamicElement(Unit As SourceUnit, State As EmitState, ByVa
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
   EmitCutTo State, Name & ".at", Sum, "i64", 64
-  AddLine State, "  " & Name & ".datap = getelementptr i8, ptr " & Name & ".block, i64 32"
+  AddLine State, "  " & Name & ".datap = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(BLOCK_DATA)
   AddLine State, "  " & Name & ".data = load ptr, ptr " & Name & ".datap"
   EmitDynamicElement = Name & ".data"
 End Function
@@ -11146,16 +11245,17 @@ Private Sub EmitDynamicBound(Unit As SourceUnit, State As EmitState, ByVal Node 
   AddLine State, "  " & Name & ".set = icmp ne ptr " & Name & ".block, null"
   AddLine State, "  br i1 " & Name & ".set, label %" & Mid$(Name, 2) & ".isset, label %" & Prefix & ".bounds"
   AddLine State, Mid$(Name, 2) & ".isset:"
-  AddLine State, "  " & Name & ".dims = load i64, ptr " & Name & ".block"
+  AddLine State, "  " & Name & ".dims.16 = load i16, ptr " & Name & ".block"
+  AddLine State, "  " & Name & ".dims = zext i16 " & Name & ".dims.16 to i64"
   AddLine State, "  " & Name & ".low = icmp sge " & Carry & " " & Wanted & ", 1"
   AddLine State, "  " & Name & ".high = icmp sle " & Carry & " " & Wanted & ", " & CarriedAs(State, Name & ".dims", "i64", Carry)
   AddLine State, "  " & Name & ".in = and i1 " & Name & ".low, " & Name & ".high"
   AddLine State, "  br i1 " & Name & ".in, label %" & Mid$(Name, 2) & ".ok, label %" & Prefix & ".bounds"
   AddLine State, Mid$(Name, 2) & ".ok:"
-  'Dimension d's lower bound is at 48 + 16 * (d - 1), its number of elements 8 bytes on.
+  'Dimension d's lower bound is at BLOCK_BOUNDS + BLOCK_BOUND_STEP * (d - 1), its number of elements 8 bytes on.
   EmitCutTo State, Name & ".at", Wanted, Carry, 64
-  AddLine State, "  " & Name & ".off = mul i64 " & Name & ".at, 16"
-  AddLine State, "  " & Name & ".off2 = add i64 " & Name & ".off, 32"
+  AddLine State, "  " & Name & ".off = mul i64 " & Name & ".at, " & CStr(BLOCK_BOUND_STEP)
+  AddLine State, "  " & Name & ".off2 = add i64 " & Name & ".off, " & CStr(BLOCK_BOUNDS - BLOCK_BOUND_STEP)
   AddLine State, "  " & Name & ".lowp = getelementptr i8, ptr " & Name & ".block, i64 " & Name & ".off2"
   AddLine State, "  " & Name & ".first = load i64, ptr " & Name & ".lowp"
   If (Unit.Nodes(Node).Flags = 1) Then
@@ -13045,9 +13145,9 @@ Private Sub EmitVisitPlace(Unit As SourceUnit, State As EmitState, ByVal Member 
     AddLine State, "  " & Name & ".has = icmp ne ptr " & Name & ".block, null"
     AddLine State, "  br i1 " & Name & ".has, label %" & Label & ".count, label %" & Label & ".after"
     AddLine State, Label & ".count:"
-    AddLine State, "  " & Name & ".totalp = getelementptr i8, ptr " & Name & ".block, i64 8"
+    AddLine State, "  " & Name & ".totalp = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(BLOCK_TOTAL)
     AddLine State, "  " & Name & ".total = load i64, ptr " & Name & ".totalp"
-    AddLine State, "  " & Name & ".datap = getelementptr i8, ptr " & Name & ".block, i64 32"
+    AddLine State, "  " & Name & ".datap = getelementptr i8, ptr " & Name & ".block, i64 " & CStr(BLOCK_DATA)
     AddLine State, "  " & Name & ".data = load ptr, ptr " & Name & ".datap"
     AddLine State, "  " & Name & ".any = icmp ne i64 " & Name & ".total, 0"
     AddLine State, "  br i1 " & Name & ".any, label %" & Label & ".elements, label %" & Label & ".after"

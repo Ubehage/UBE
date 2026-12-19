@@ -186,7 +186,11 @@ Public Function ArrayFromOne(ParamArray Items() As Variant) As Variant
 
   Result = Items
   If (Result.Kind < 8192) Then Err.Raise 7
-  If (Result.Number <> 0) Then PokeLongLong (Result.Number + 48), 1
+  'The lower bound: UBE's (64 bytes before the block, modEmit: BLOCK_LOCKS) and the SAFEARRAY's (one dimension).
+  If (Result.Number <> 0) Then
+    PokeLongLong (Result.Number - 64), 1
+    PokeLong (Result.Number + 28), 1
+  End If
   ArrayFromOne = Result
   If (ArrayFromOne.Kind < 8192) Then Err.Raise 7
 End Function
@@ -765,8 +769,8 @@ Private Sub VariantStoreLinkedArray(Value As Variant, ByVal Place As LongPtr, By
   If (Value.Kind = Kind) Then
     Block = PeekLongLong(Place)
     If (Block <> 0) Then
-      If (PeekLongLong(Block + 24) <> 0) Then Failure = 10
-      If (PeekLongLong(Block + 40) <> 0) Then Failure = 10
+      If (PeekLongLong(Block - 40) <> 0) Then Failure = 10
+      If (PeekLong(Block + 8) <> 0) Then Failure = 10
     End If
     If (Failure = 0) Then
       'The array takes the new block; Old takes the old one and gives it back as the routine ends.
@@ -807,7 +811,7 @@ Private Function VariantItemLink(Value As Variant, ByVal Indexes As LongPtr, ByV
   Address = VariantElementAddress(Value, Indexes, Count)
   Block = HeldBlock(Value)
   PokeLongLong Slot, Block
-  PokeLongLong (Block + 40), (PeekLongLong(Block + 40) + 1)
+  PokeLong (Block + 8), (PeekLong(Block + 8) + 1)
   Kind = (HeldKind(Value) - 8192)
   PokeLongLong Link, Address
   PokeLongLong Link + 8, Kind
@@ -909,7 +913,7 @@ Private Sub VariantStoreHeld(Value As Variant, ByVal Target As LongPtr, ByVal Li
   If ((Kind >= 8192) And (Kind < 16384)) Then
     Block = PeekLongLong(Target + 8)
     If (Block <> 0) Then
-      If (PeekLongLong(Block + 40) <> 0) Then Err.Raise 10
+      If (PeekLong(Block + 8) <> 0) Then Err.Raise 10
     End If
   End If
   'The Variant takes the value; Old takes what it held and lets go of it as the routine ends.
@@ -1029,11 +1033,11 @@ Private Function VariantJoinWith(ByVal Place As LongPtr, ByVal Separator As Stri
   On Error GoTo Failed
   Block = PeekLongPtr(Place)
   If (Block = 0) Then Exit Function
-  Dimensions = PeekLongLong(Block)
+  Dimensions = PeekInteger(Block)
   If (Dimensions <> 1) Then Err.Raise 5
-  Count = PeekLongLong(Block + 8)
+  Count = PeekLongLong(Block - 24)
   If (Count = 0) Then Exit Function
-  Elements = PeekLongPtr(Block + 32)
+  Elements = PeekLongPtr(Block + 16)
   ReDim Texts(0 To (Count - 1)) As String
   For Index = 0 To (Count - 1)
     Call PlatformCopy(VarPtr(Item), (Elements + (Index * 24)), 24)
@@ -1072,11 +1076,11 @@ Private Function VariantJoinHeld(Value As Variant, ByVal Separator As String) As
     Exit Function
   End If
   If (HeldKind(Value) <> 8200) Then Err.Raise 5
-  Dimensions = PeekLongLong(Block)
+  Dimensions = PeekInteger(Block)
   If (Dimensions <> 1) Then Err.Raise 5
-  Count = PeekLongLong(Block + 8)
+  Count = PeekLongLong(Block - 24)
   If (Count = 0) Then Exit Function
-  Elements = PeekLongPtr(Block + 32)
+  Elements = PeekLongPtr(Block + 16)
   ReDim Texts(0 To (Count - 1)) As String
   For Index = 0 To (Count - 1)
     Texts(Index) = TextAt(PeekLongPtr(Elements + (Index * 8)))
@@ -2188,8 +2192,8 @@ End Function
 
 'Returns the bound of a dimension (from 1) of the array a Variant holds (VB6: LBound and UBound, measured
 '2026-12-14): the lower one, or with Upper the upper one. Error 13 when it holds no array; 9 when it has no
-'elements (after Erase) or not that dimension. The block's header: its number of dimensions at 0, then from 48
-'each dimension's lower bound and number of elements (modEmit: EmitArrayRoutines).
+'elements (after Erase) or not that dimension. The block (modEmit: BLOCK_LOCKS): its number of dimensions at 0 (an
+'Integer), each dimension's lower bound from 64 bytes before it down, 16 bytes each, its number of elements 8 after it.
 Private Function VariantBound(Value As Variant, ByVal Dimension As LongLong, ByVal Upper As Boolean) As LongLong
   Dim Block As LongLong
   Dim Place As LongLong
@@ -2198,8 +2202,8 @@ Private Function VariantBound(Value As Variant, ByVal Dimension As LongLong, ByV
   If (Value.Kind < 8192) Then Err.Raise 13
   Block = HeldBlock(Value)
   If (Block = 0) Then Err.Raise 9
-  If ((Dimension < 1) Or (Dimension > PeekLongLong(Block))) Then Err.Raise 9
-  Place = ((Block + 48) + ((Dimension - 1) * 16))
+  If ((Dimension < 1) Or (Dimension > PeekInteger(Block))) Then Err.Raise 9
+  Place = ((Block - 64) - ((Dimension - 1) * 16))
   VariantBound = PeekLongLong(Place)
   If Upper Then VariantBound = ((VariantBound + PeekLongLong(Place + 8)) - 1)
   Exit Function
@@ -2307,18 +2311,18 @@ Private Function VariantElementAddress(Value As Variant, ByVal Indexes As LongPt
   If (Value.Kind < 8192) Then Err.Raise 13
   Block = HeldBlock(Value)
   If (Block = 0) Then Err.Raise 9
-  If (PeekLongLong(Block) <> Count) Then Err.Raise 9
+  If (PeekInteger(Block) <> Count) Then Err.Raise 9
   Stride = 1
   For Dimension = 0 To (Count - 1)
     Index = PeekLongLong(Indexes + (Dimension * 8))
-    Lower = PeekLongLong((Block + 48) + (Dimension * 16))
-    Number = PeekLongLong((Block + 56) + (Dimension * 16))
+    Lower = PeekLongLong((Block - 64) - (Dimension * 16))
+    Number = PeekLongLong((Block - 56) - (Dimension * 16))
     If (Index < Lower) Then Err.Raise 9
     If ((Index - Lower) >= Number) Then Err.Raise 9
     At = (At + ((Index - Lower) * Stride))
     Stride = (Stride * Number)
   Next Dimension
-  VariantElementAddress = (PeekLongPtr(Block + 32) + (At * PeekLongLong(Block + 16)))
+  VariantElementAddress = (PeekLongPtr(Block + 16) + (At * PeekLongLong(Block - 32)))
   Exit Function
 Failed:
   Err.Raise Err.Number
