@@ -193,6 +193,7 @@ Private Type EmitState
   'Records that hold Strings or dynamic arrays (RecordNeedsRoutines): the Types whose routines the module needs (RecordRoutine), and
   'the places of the procedure being written where a call puts the record its Function returns (EmitCall).
   RecordTypes As String  'their NODE_TYPEs, each with a space after it (a space first)
+  TakeTypes As String    'those of them passed to a DLL, which also need their take routine (RecordRoutine), the same way
   ThreadPlaces As String 'the lines that make the places of the PerThread variables the module sees, in the context (PerThreadPlaces)
   ThreadEndWritten As Boolean 'its routine for a thread's end is written, or it needs none (EmitThreadEnds)
   Callbacks As String    'the procedures AddressOf names (T42), whose entries for the system the module needs (CallbackEntry): their nodes, each with a space after it (a space first)
@@ -601,6 +602,7 @@ Private Sub StartModule(Unit As SourceUnit, State As EmitState)
   State.FirstLibrary = Unit.FirstLibrary
   State.Unrecorded = " "
   State.RecordTypes = " "
+  State.TakeTypes = " "
   State.Callbacks = " "
   State.ArrayCopies = " "
   State.ArrayTemps = " "
@@ -4193,6 +4195,10 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   Dim Callees As String
   Dim Takes As String
   Dim Old As String
+  Dim KeptValue As String
+  Dim Position As Long
+  Dim Taken As Long
+  Dim Bytes As Long
 
   If (Unit.Nodes(CallNode).Holder <> 0) Then
     'A procedure of the object a variable holds (X.Run): that object, loaded after the stack check (EmitHeldObject).
@@ -4266,6 +4272,16 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
       AddLine State, "  " & Old & ".at = ptrtoint " & State.Values(Argument) & " to i64"
       Takes = Takes & vbLf & "  notail call void " & CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringtakeunits"), False) & _
         "(ptr %ctx, i64 " & Old & ".at, i64 " & Old & ")"
+    ElseIf IsDeclareRecordTake(Unit, Argument) Then
+      'A record with Strings: a copy of its bytes (%t<n>.rec, in the entry block), which its take routine compares
+      'with after the call.
+      Taken = Unit.Nodes(Unit.Nodes(Argument).Link).Record
+      Bytes = Unit.Nodes(Taken).Size
+      Old = NewTemp(State)
+      State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Old & ".rec = alloca [" & CStr(Bytes) & " x i8], align 8"
+      AddFrame State, Bytes
+      AddLine State, "  call void @llvm.memmove.p0.p0.i64(ptr " & Old & ".rec, " & State.Values(Argument) & ", i64 " & CStr(Bytes) & ", i1 false)"
+      Takes = Takes & vbLf & "  notail call void " & RecordRoutine(Unit, State, Taken, "take") & "(ptr %ctx, " & State.Values(Argument) & ", ptr " & Old & ".rec)"
     End If
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
@@ -4311,18 +4327,25 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   AddLine State, "  " & Kept & " = load i8, ptr " & Kept & ".p"
   AddLine State, "  store i8 0, ptr " & Kept & ".p"
   KeptEnd = State.Count
+  KeptValue = Kept
   If (IsDeclareStringValue(Unit, Procedure) And IsNewString(Unit, CallNode) And (VariantReadType(Unit, CallNode) = 0)) Then
     'The UTF-16 text whose address a Declare gives becomes a new String (the library's StringFromUnits), before
     'the arguments' new Strings are freed: the address may be one of theirs. 0 (also after a failed call) gives
-    '"". Its error 7 joins the call's flag; the stack check before the call made room for it.
+    '"". Its error 7 joins the call's flag (EmitKeptCall); the stack check before the call made room for it.
     EmitCall = NewTemp(State)
-    AddLine State, "  " & EmitCall & " = notail call i64 " & CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfromunits"), False) & "(ptr %ctx, i64 " & Name & ")"
+    EmitKeptCall State, "  " & EmitCall & " = notail call i64 " & CalledName(Unit, State, FindLibraryProcedure(Unit, "strings", "stringfromunits"), False) & "(ptr %ctx, i64 " & Name & ")", Kept & ".p", KeptValue
     AddLine State, "  store i64 " & EmitCall & ", ptr %c" & CStr(CallNode)
   End If
   'A Declare's ByRef String the DLL pointed somewhere new gets a copy of the text there, its old String freed
-  '(StringTakeUnits; also after a failed call, where nothing changed); before the arrays are unlocked and the
-  'copies' slots freed. Its error 7 joins the call's flag.
-  If (Len(Takes) > 0) Then AddLine State, Mid$(Takes, 2)
+  '(StringTakeUnits; also after a failed call, where nothing changed), and so do the Strings of a record it got
+  '(its take routine); before the arrays are unlocked and the copies' slots freed. Each one's error 7 joins the
+  'call's flag (EmitKeptCall).
+  Do While (Len(Takes) > 0)
+    Position = InStr(2, Takes, vbLf)
+    If (Position = 0) Then Position = (Len(Takes) + 1)
+    EmitKeptCall State, Mid$(Takes, 2, (Position - 2)), Kept & ".p", KeptValue
+    Takes = Mid$(Takes, Position)
+  Loop
   If ((Unit.Nodes(CallNode).Kind = NODE_CALL) Or (Unit.Nodes(CallNode).FirstChild <> 0)) Then
     'The arrays whose elements it got are unlocked, also when it left by Err.Raise.
     Argument = Unit.Nodes(CallNode).FirstChild
@@ -4343,11 +4366,25 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   Else
     If CallsMayRaise(State, KeptEnd, State.Count, True, Callees) Then Callees = ""
     AddLine State, "  " & Kept & ".now = load i8, ptr " & Kept & ".p"
-    AddLine State, "  " & Kept & ".both = or i8 " & Kept & ", " & Kept & ".now"
+    AddLine State, "  " & Kept & ".both = or i8 " & KeptValue & ", " & Kept & ".now"
     AddLine State, "  store i8 " & Kept & ".both, ptr " & Kept & ".p"
   End If
   EmitRaisedCheck State, Name, Prefix, Callees
 End Function
+
+'Writes a call (Line) of the library after a call, while the raising flag (at FlagPlace) is kept aside
+'(EmitCall): what the call raises joins the kept flag (KeptValue: the IR value that holds it, replaced by the new
+'one), and the flag is cleared again, so the library routines after it do not take it for an error of theirs.
+Private Sub EmitKeptCall(State As EmitState, ByVal Line As String, ByVal FlagPlace As String, ByRef KeptValue As String)
+  Dim Name As String
+
+  AddLine State, Line
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".raised = load i8, ptr " & FlagPlace
+  AddLine State, "  " & Name & " = or i8 " & KeptValue & ", " & Name & ".raised"
+  AddLine State, "  store i8 0, ptr " & FlagPlace
+  KeptValue = Name
+End Sub
 
 'Tells whether a call is of the library's Sqr (std-lib\Math.bas; a program's own Sqr is another procedure) with
 'its one Double argument worked out (Arguments: ", double <value>"): EmitSquareRoot writes it then.
@@ -4526,6 +4563,25 @@ Private Function IsDeclareStringByRef(Unit As SourceUnit, ByVal Argument As Long
   If (Procedure = 0) Then Exit Function
   If (Unit.Nodes(Procedure).LastChild = 0) Then Exit Function
   IsDeclareStringByRef = (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY)
+End Function
+
+'Tells whether an argument (its NODE_ARGUMENT) is a record with Strings for a Declare (its parameter, or the one an
+'As Any argument gets): its Strings go as the addresses of their UTF-16 text, and its take routine takes back the
+'text the DLL pointed one at (EmitCall; the owner's choice, 2026-12-18). Not a Variant (As Any: its bytes).
+Private Function IsDeclareRecordTake(Unit As SourceUnit, ByVal Argument As Long) As Boolean
+  Dim Parameter As Long
+  Dim Procedure As Long
+
+  If (Unit.Nodes(Argument).Kind <> NODE_ARGUMENT) Then Exit Function
+  Parameter = Unit.Nodes(Argument).Link
+  If (Parameter = 0) Then Exit Function
+  If (Unit.Nodes(Parameter).Flags <> TYPE_RECORD) Then Exit Function
+  If IsVariantRecord(Unit, Unit.Nodes(Parameter).Record) Then Exit Function
+  If Not RecordHasStrings(Unit, Unit.Nodes(Parameter).Record) Then Exit Function
+  Procedure = Unit.Nodes(Parameter).Parent
+  If (Procedure = 0) Then Exit Function
+  If (Unit.Nodes(Procedure).LastChild = 0) Then Exit Function
+  IsDeclareRecordTake = (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY)
 End Function
 
 'Returns the temporary slot that holds the String passed for a String parameter (Argument: its NODE_ARGUMENT,
@@ -5949,14 +6005,20 @@ Private Sub EmitLoopEnd(State As EmitState, ByVal Name As String, ByVal Count As
   AddLine State, Label & ".done:"
 End Sub
 
-'Returns the IR name of a routine of a record that holds Strings (TypeNode; Which: "free" or "copy") and
-'notes the Type, so its routines are written after the module's procedures (EmitRecordRoutines). They call
-'the library's StringCopy and StringFree: noted now (ReferStringRoutines), while called procedures are still
-'being written.
+'Returns the IR name of a routine of a record that holds Strings (TypeNode; Which: "free", "copy" or "take")
+'and notes the Type, so its routines are written after the module's procedures (EmitRecordRoutines). They call
+'the library's StringCopy and StringFree, and take its StringTakeUnits: noted now (ReferStringRoutines, Refer),
+'while called procedures are still being written.
 Private Function RecordRoutine(Unit As SourceUnit, State As EmitState, ByVal TypeNode As Long, ByVal Which As String) As String
   If (InStr(State.RecordTypes, " " & CStr(TypeNode) & " ") = 0) Then
     State.RecordTypes = State.RecordTypes & CStr(TypeNode) & " "
     ReferStringRoutines Unit, State
+  End If
+  If (Which = "take") Then
+    If (InStr(State.TakeTypes, " " & CStr(TypeNode) & " ") = 0) Then
+      State.TakeTypes = State.TakeTypes & CStr(TypeNode) & " "
+      Refer Unit, State, FindLibraryProcedure(Unit, "strings", "stringtakeunits")
+    End If
   End If
   RecordRoutine = "@m" & CStr(Unit.Index) & ".r" & CStr(TypeNode) & "." & Which
 End Function
@@ -6001,7 +6063,94 @@ Private Sub EmitRecordRoutines(Unit As SourceUnit, State As EmitState)
     EmitRecordWalk Unit, State, TypeNode, "%r", True
     AddLine State, "  ret void"
     AddLine State, "}"
+    If (InStr(State.TakeTypes, " " & CStr(TypeNode) & " ") > 0) Then
+      AddLine State, ""
+      'The raising flag is kept aside (%kept) while StringTakeUnits runs, so that one's error 7 does not stop
+      'the next; it is put back, with any raised meanwhile, at the end.
+      AddLine State, "define internal void " & Name & ".take(ptr %ctx, ptr %r, ptr %o) {"
+      AddLine State, "entry:"
+      AddLine State, "  %kept = alloca i8"
+      AddLine State, "  %flagp = getelementptr i8, ptr %ctx, i64 " & CStr(CONTEXT_RAISING)
+      AddLine State, "  %flag0 = load i8, ptr %flagp"
+      AddLine State, "  store i8 %flag0, ptr %kept"
+      AddLine State, "  store i8 0, ptr %flagp"
+      EmitRecordTakeWalk Unit, State, TypeNode, "%r", "%o"
+      AddLine State, "  %keptend = load i8, ptr %kept"
+      AddLine State, "  store i8 %keptend, ptr %flagp"
+      AddLine State, "  ret void"
+      AddLine State, "}"
+    End If
   Loop
+End Sub
+
+'Writes, inside a record's take routine (EmitRecordRoutines: %r the record a DLL got, %o a copy of its bytes from
+'before the call), the library's StringTakeUnits for every String of the record (TypeNode) at Base, with what it
+'held at OldBase: its String members, the elements of its String arrays, and those of the records and arrays of
+'records it holds. A String the DLL pointed at new text gets a copy of it, its old one freed (the owner's choice,
+'2026-12-18). A failed copy (error 7) leaves that String as it was and raises; the others are still taken. The
+'checks refuse dynamic arrays and Variants in such a record (DeclareRecordGap), and objects.
+Private Sub EmitRecordTakeWalk(Unit As SourceUnit, State As EmitState, ByVal TypeNode As Long, ByVal Base As String, ByVal OldBase As String)
+  Dim Member As Long
+  Dim Place As String
+  Dim OldPlace As String
+  Dim Loop1 As String
+  Dim Element As String
+  Dim Stride As Long
+  Dim Holds As Boolean
+
+  Member = Unit.Nodes(TypeNode).FirstChild
+  Do While (Member <> 0)
+    Holds = False
+    If (Unit.Nodes(Member).Kind = NODE_DIM) Then
+      If (Unit.Nodes(Member).Bounds = DYNAMIC_BOUNDS) Then
+        'Refused by the checks.
+      ElseIf (Unit.Nodes(Member).Flags = TYPE_STRING) Then
+        Holds = True
+        Stride = 8
+      ElseIf (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
+        Holds = RecordHasStrings(Unit, Unit.Nodes(Member).Record)
+        Stride = Unit.Nodes(Unit.Nodes(Member).Record).Size
+      End If
+    End If
+    If Holds Then
+      Place = NewTemp(State)
+      AddLine State, "  " & Place & " = getelementptr i8, ptr " & Base & ", i64 " & CStr(Unit.Nodes(Member).Offset)
+      AddLine State, "  " & Place & ".o = getelementptr i8, ptr " & OldBase & ", i64 " & CStr(Unit.Nodes(Member).Offset)
+      OldPlace = Place & ".o"
+      If (Unit.Nodes(Member).Bounds <> 0) Then
+        Loop1 = EmitLoopStart(State)
+        Element = NewTemp(State)
+        AddLine State, "  " & Element & ".at = mul i64 " & Loop1 & ".i, " & CStr(Stride)
+        AddLine State, "  " & Element & " = getelementptr i8, ptr " & Place & ", i64 " & Element & ".at"
+        AddLine State, "  " & Element & ".o = getelementptr i8, ptr " & OldPlace & ", i64 " & Element & ".at"
+        EmitTakeOne Unit, State, Member, Element, Element & ".o"
+        EmitLoopEnd State, Loop1, CStr(Unit.Nodes(Member).Size \ Stride)
+      Else
+        EmitTakeOne Unit, State, Member, Place, OldPlace
+      End If
+    End If
+    Member = Unit.Nodes(Member).NextSibling
+  Loop
+End Sub
+
+'Writes the take of one String (Member a String: StringTakeUnits with the String at Place and what OldPlace
+'held) or of one record (Member a record: its walk) for EmitRecordTakeWalk.
+Private Sub EmitTakeOne(Unit As SourceUnit, State As EmitState, ByVal Member As Long, ByVal Place As String, ByVal OldPlace As String)
+  Dim Name As String
+
+  If (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
+    EmitRecordTakeWalk Unit, State, Unit.Nodes(Member).Record, Place, OldPlace
+    Exit Sub
+  End If
+  Name = NewTemp(State)
+  AddLine State, "  " & Name & ".old = load i64, ptr " & OldPlace
+  AddLine State, "  " & Name & ".at = ptrtoint ptr " & Place & " to i64"
+  AddLine State, "  call void " & ProcedureName(Unit, FindLibraryProcedure(Unit, "strings", "stringtakeunits"), False) & "(ptr %ctx, i64 " & Name & ".at, i64 " & Name & ".old)"
+  AddLine State, "  " & Name & ".raised = load i8, ptr %flagp"
+  AddLine State, "  " & Name & ".kept = load i8, ptr %kept"
+  AddLine State, "  " & Name & ".both = or i8 " & Name & ".kept, " & Name & ".raised"
+  AddLine State, "  store i8 " & Name & ".both, ptr %kept"
+  AddLine State, "  store i8 0, ptr %flagp"
 End Sub
 
 'Returns the IR name of the entry the system calls for a procedure that AddressOf names (Procedure: its node

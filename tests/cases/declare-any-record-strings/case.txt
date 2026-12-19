@@ -1,3 +1,5 @@
-# A record with a String for As Any: not supported yet, as for a Declare's record parameter.
-compiler-exit = 1
-message = Program.bas(13,14): error: Records with Strings or dynamic arrays in a Declare are not supported yet.
+# A record with a String for As Any (0.0.263; refused until 0.0.262): it goes as for a Declare's record
+# parameter, its Strings as the addresses of their UTF-16 text (declare-record-strings has more); both empty here.
+compiler-exit = 0
+program-exit = 0
+linux = skip Windows' RtlMoveMemory (declare-record-strings has a Linux version)

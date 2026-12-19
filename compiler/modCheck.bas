@@ -888,6 +888,37 @@ Private Function CheckProcedures(Unit As SourceUnit, Scope As NameScope) As Bool
   CheckProcedures = True
 End Function
 
+'Returns what a record (TypeNode) holds that a Declare cannot take yet, Depth records down, for the message
+'"Records with ... in a Declare are not supported yet.": "dynamic arrays" (they wait for UBE's array header as a
+'64-bit SAFEARRAY; the owner's choice, 2026-12-18), "Variants" (a DLL may change one's kind as well as its text);
+'"" when it holds neither (Strings are taken: their UTF-16 addresses, StringTakeUnits after the call).
+Private Function DeclareRecordGap(Unit As SourceUnit, ByVal TypeNode As Long, ByVal Depth As Long) As String
+  Dim Member As Long
+  Dim Inner As String
+
+  If ((TypeNode = 0) Or (Depth > 1000)) Then Exit Function
+  Member = Unit.Nodes(TypeNode).FirstChild
+  Do While (Member <> 0)
+    If (Unit.Nodes(Member).Kind = NODE_DIM) Then
+      If (Unit.Nodes(Member).Bounds = DYNAMIC_BOUNDS) Then
+        DeclareRecordGap = "dynamic arrays"
+        Exit Function
+      ElseIf (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
+        If IsVariantRecord(Unit, Unit.Nodes(Member).Record) Then
+          DeclareRecordGap = "Variants"
+          Exit Function
+        End If
+        Inner = DeclareRecordGap(Unit, Unit.Nodes(Member).Record, (Depth + 1))
+        If (Len(Inner) > 0) Then
+          DeclareRecordGap = Inner
+          Exit Function
+        End If
+      End If
+    End If
+    Member = Unit.Nodes(Member).NextSibling
+  Loop
+End Function
+
 'Checks that UBE's library has what a Declare's Strings need (Procedure: any procedure; the owner's choices,
 '2026-12-18): StringFromUnits for one that gives a String (the UTF-16 text at the address it gives is copied
 'with it), StringTakeUnits for a ByRef String parameter (the text the DLL points the variable at is copied);
@@ -918,17 +949,33 @@ Private Function CheckDeclareStrings(Unit As SourceUnit, ByVal Procedure As Long
   Node = Unit.Nodes(Procedure).FirstChild
   Do While (Node <> 0)
     If IsParameter(Unit, Node) Then
-      If ((Unit.Nodes(Node).Flags = TYPE_STRING) And (Unit.Nodes(Node).Link = PARAMETER_BYREF)) Then
-        If (FindLibraryProcedure(Unit, "strings", "stringtakeunits") = 0) Then
-          SetErrorAt Unit, Unit.Nodes(Node).Token, "A ByRef String in a Declare needs StringTakeUnits in the module Strings of UBE's library " & _
-            "(std-lib\Strings.bas), and the library has none or an older one. Use the library that comes with this version of UBE."
-          CheckDeclareStrings = False
-          Exit Function
-        End If
+      If Not CheckStringTaking(Unit, Node, Unit.Nodes(Node).Token) Then
+        CheckDeclareStrings = False
+        Exit Function
       End If
     End If
     Node = Unit.Nodes(Node).NextSibling
   Loop
+End Function
+
+'Checks that UBE's library has StringTakeUnits when a parameter of a Declare (Parameter: its Dim, or the one an
+'As Any argument gets) is a ByRef String or a record with Strings: the text the DLL points one at is copied with
+'it after the call (modEmit: EmitCall). Token is where a message goes. Returns False after recording an error.
+Private Function CheckStringTaking(Unit As SourceUnit, ByVal Parameter As Long, ByVal Token As Long) As Boolean
+  CheckStringTaking = True
+  If (Unit.Nodes(Parameter).Flags = TYPE_STRING) Then
+    If (Unit.Nodes(Parameter).Link <> PARAMETER_BYREF) Then Exit Function
+  ElseIf (Unit.Nodes(Parameter).Flags = TYPE_RECORD) Then
+    'A Variant (ByRef As Any, since 0.0.260) goes as its bytes; nothing is taken.
+    If IsVariantRecord(Unit, Unit.Nodes(Parameter).Record) Then Exit Function
+    If Not RecordHasStrings(Unit, Unit.Nodes(Parameter).Record) Then Exit Function
+  Else
+    Exit Function
+  End If
+  If (FindLibraryProcedure(Unit, "strings", "stringtakeunits") <> 0) Then Exit Function
+  SetErrorAt Unit, Token, "A ByRef String or a record with Strings in a Declare needs StringTakeUnits in the module Strings of UBE's library " & _
+    "(std-lib\Strings.bas), and the library has none or an older one. Use the library that comes with this version of UBE."
+  CheckStringTaking = False
 End Function
 
 'Reads and checks the statements of a library procedure (Node, in Unit) that waited until the program needs
@@ -3233,8 +3280,9 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
         If (Unit.Nodes(Node).Flags = TYPE_RECORD) Then
           If (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY) Then
             'A record ByRef goes to Windows as its address, laid out as C lays it out (LANGUAGE.md, 64-bit and
-            'native). Not yet: a Declare's record value, and a record with Strings or dynamic arrays (VB6
-            'turns its Strings into ANSI copies for the call).
+            'native); its Strings as the addresses of their UTF-16 text, taken back after the call (the owner's
+            'choice, 2026-12-18; VB6 turns them into ANSI copies). Not yet: a Declare's record value, and a record
+            'with dynamic arrays or Variants (DeclareRecordGap).
             If IsVariantRecord(Unit, Unit.Nodes(Node).Record) Then
               SetErrorAt Unit, Unit.Nodes(Node).Extra, "A Variant in a Declare is not supported yet."
               Exit Function
@@ -3244,8 +3292,8 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
             ElseIf RecordHasObjects(Unit, Unit.Nodes(Node).Record) Then
               SetErrorAt Unit, Unit.Nodes(Node).Extra, TokenText(Unit, Unit.Nodes(Node).Extra) & " holds objects of the program's classes; a DLL (Declare) cannot take or give them."
               Exit Function
-            ElseIf RecordNeedsRoutines(Unit, Unit.Nodes(Node).Record) Then
-              SetErrorAt Unit, Unit.Nodes(Node).Extra, "Records with Strings or dynamic arrays in a Declare are not supported yet."
+            ElseIf (Len(DeclareRecordGap(Unit, Unit.Nodes(Node).Record, 0)) > 0) Then
+              SetErrorAt Unit, Unit.Nodes(Node).Extra, "Records with " & DeclareRecordGap(Unit, Unit.Nodes(Node).Record, 0) & " in a Declare are not supported yet."
               Exit Function
             End If
           End If
@@ -8782,8 +8830,13 @@ Private Function CheckDeclareArgument(Unit As SourceUnit, ByVal Argument As Long
       If RecordHasObjects(Unit, Record) Then
         SetErrorAt Unit, Start, "This record holds objects of the program's classes; a DLL (Declare) cannot take or give them."
         Exit Function
-      ElseIf RecordNeedsRoutines(Unit, Record) Then
-        SetErrorAt Unit, Start, "Records with Strings or dynamic arrays in a Declare are not supported yet."
+      ElseIf (Len(DeclareRecordGap(Unit, Record, 0)) > 0) Then
+        SetErrorAt Unit, Start, "Records with " & DeclareRecordGap(Unit, Record, 0) & " in a Declare are not supported yet."
+        Exit Function
+      ElseIf (RecordHasStrings(Unit, Record) And (FindLibraryProcedure(Unit, "strings", "stringtakeunits") = 0)) Then
+        'Its Strings go as the addresses of their UTF-16 text, taken back after the call (CheckStringTaking).
+        SetErrorAt Unit, Start, "A ByRef String or a record with Strings in a Declare needs StringTakeUnits in the module Strings of UBE's library " & _
+          "(std-lib\Strings.bas), and the library has none or an older one. Use the library that comes with this version of UBE."
         Exit Function
       End If
     End If

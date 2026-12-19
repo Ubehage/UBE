@@ -1,5 +1,25 @@
 UBE: list of changes, newest first.
 
+- **0.0.263** (2026-12-19): a record with Strings in a Declare (the owner's choice, 2026-12-18; refused until now).
+  - Its Strings (members, fixed arrays of them, the Strings of records inside it) go as the addresses of their
+    UTF-16 text, as UBE keeps them (0 when empty). VB6 passes ANSI copies (measured 2026-12-18).
+  - After the call, a String the DLL pointed at new text gets a copy of that text (0 gives "") and its old String
+    is freed; the DLL's memory stays the DLL's. Text changed in place stays. When a copy fails for memory, that
+    String keeps its old one, the others are still taken, and the statement fails with error 7.
+  - The same for a record passed `As Any` (CopyMemory of one record into another: each keeps a String of its own).
+  - Still refused, with a message that names which: a record with dynamic arrays (next, with UBE's array header
+    made a 64-bit SAFEARRAY, the owner's choice) or with Variants.
+  - Fixed with it: in 0.0.261 and 0.0.262 the library calls made after a Declare's call (the copy of a String
+    result, the take of a ByRef String) left their error flag set while the next ones ran, so when the result's
+    copy failed for memory, a ByRef String the DLL pointed at new text was not taken. Each such error is now kept
+    aside and given to the statement at the end (EmitKeptCall). Case: string-declare-take-after-failed (msvcrt's
+    wcstok_s; fails with 0.0.262 and with 0.0.263 built without the fix).
+  - Cases: declare-record-strings (now a working program, with a Linux version), declare-record-strings-no-leak,
+    declare-record-strings-no-memory, declare-record-strings-library-old, declare-record-variant-member,
+    string-declare-take-after-failed (new);
+    declare-any-record-strings (now a working program), declare-record-array-member and
+    string-declare-byref-library-old (new messages).
+
 - **0.0.262** (2026-12-19): a ByRef String in a Declare (the owner's choice, 2026-12-18; refused until now).
   - The DLL gets the address of the String variable, which holds the address of its UTF-16 text (a 0 after it).
     The DLL may change the text in place. When it points the variable at new text, UBE copies the text found

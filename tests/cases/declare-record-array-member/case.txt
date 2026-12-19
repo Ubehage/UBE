@@ -1,3 +1,4 @@
-# A record with a dynamic array in a Declare is not supported yet.
+# A record with a dynamic array in a Declare is not supported yet (it waits for UBE's array header as a 64-bit
+# SAFEARRAY, the owner's choice of 2026-12-18; Strings are taken since 0.0.263).
 compiler-exit = 1
-message = {source}(5,51): error: Records with Strings or dynamic arrays in a Declare are not supported yet.
+message = {source}(5,51): error: Records with dynamic arrays in a Declare are not supported yet.

@@ -2,4 +2,4 @@
 # says what is missing, no crash (0.0.262).
 compiler-exit = 1
 library = lib
-message = {source}(1,66): error: A ByRef String in a Declare needs StringTakeUnits in the module Strings
+message = {source}(1,66): error: A ByRef String or a record with Strings in a Declare needs StringTakeUnits in the module Strings
