@@ -1,4 +1,0 @@
-# A record with a Variant in a Declare is not supported yet (0.0.263): a DLL may change its kind as well as its
-# text. VB6 passes it as it is (measured 2026-12-18).
-compiler-exit = 1
-message = {source}(6,51): error: Records with Variants in a Declare are not supported yet.

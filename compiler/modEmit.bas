@@ -3297,6 +3297,35 @@ Private Sub EmitDeclareArrayRoutines(State As EmitState)
   AddLine State, "done:"
   AddLine State, "  ret void"
   AddLine State, "}"
+  '@ube.array.keep (a dynamic Variant array in a record a Declare got; 0.0.269): unlocks the block the call started
+  'with (old; null for none) and returns 0 when the DLL left it there; else gives the DLL's back (SafeArrayDestroy),
+  'puts old back and returns 13: UBE takes nothing from a DLL's Variants.
+  AddLine State, "define internal i32 @ube.array.keep(ptr %place, ptr %old) nounwind {"
+  AddLine State, "entry:"
+  AddLine State, "  %new = load ptr, ptr %place"
+  AddLine State, "  %hasold = icmp ne ptr %old, null"
+  AddLine State, "  br i1 %hasold, label %unlock, label %compare"
+  AddLine State, "unlock:"
+  AddLine State, "  %locksp = getelementptr i8, ptr %old, i64 " & CStr(BLOCK_LOCKS)
+  AddLine State, "  %locks = load i32, ptr %locksp"
+  AddLine State, "  %fewer = sub i32 %locks, 1"
+  AddLine State, "  store i32 %fewer, ptr %locksp"
+  AddLine State, "  br label %compare"
+  AddLine State, "compare:"
+  AddLine State, "  %same = icmp eq ptr %new, %old"
+  AddLine State, "  br i1 %same, label %kept, label %changed"
+  AddLine State, "changed:"
+  AddLine State, "  %hasnew = icmp ne ptr %new, null"
+  AddLine State, "  br i1 %hasnew, label %give, label %restore"
+  AddLine State, "give:"
+  AddLine State, "  call void @ube.library.destroyarray(ptr %new)"
+  AddLine State, "  br label %restore"
+  AddLine State, "restore:"
+  AddLine State, "  store ptr %old, ptr %place"
+  AddLine State, "  ret i32 13"
+  AddLine State, "kept:"
+  AddLine State, "  ret i32 0"
+  AddLine State, "}"
   AddLine State, "define internal i32 @ube.array.taken(ptr %place, ptr %old, i64 %size, ptr %dll) nounwind {"
   AddLine State, "entry:"
   AddLine State, "  %i = alloca i64"
@@ -6596,7 +6625,9 @@ End Sub
 '  copy of the DLL's SAFEARRAY there, adopted in turn.
 '- fits ands whether each dynamic array's bounds fit a SAFEARRAY into %ok, snap ands the success of the copies of
 '  the elements to take, unsnap gives those copies back, lock locks each array; also in the records of arrays.
-'The checks refuse Variants (DeclareRecordGap) and objects in such a record.
+'A Variant is passed as its 24 bytes and nothing in it is taken back (the owner's choice, 2026-12-19, "Simple
+'meaning"; 0.0.269): adopt makes one Empty, its bytes being OLE's; a dynamic Variant array the DLL replaces or
+'empties is error 13, the old one kept (EmitDeclareVariantArray). The checks refuse objects in such a record.
 Private Sub EmitRecordTakeWalk(Unit As SourceUnit, State As EmitState, ByVal TypeNode As Long, ByVal Base As String, ByVal OldBase As String, ByVal Mode As String)
   Dim Member As Long
   Dim Place As String
@@ -6618,8 +6649,13 @@ Private Sub EmitRecordTakeWalk(Unit As SourceUnit, State As EmitState, ByVal Typ
         Holds = Takes
         Stride = 8
       ElseIf (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
-        Holds = RecordHasArrays(Unit, Unit.Nodes(Member).Record)
-        If Takes Then Holds = (Holds Or RecordHasStrings(Unit, Unit.Nodes(Member).Record))
+        If IsVariantRecord(Unit, Unit.Nodes(Member).Record) Then
+          'A Variant: its 24 bytes as they are, nothing taken back (0.0.269); one from a DLL's array is Empty.
+          Holds = (Mode = "adopt")
+        Else
+          Holds = RecordHasArrays(Unit, Unit.Nodes(Member).Record)
+          If Takes Then Holds = (Holds Or RecordHasStrings(Unit, Unit.Nodes(Member).Record))
+        End If
         Stride = Unit.Nodes(Unit.Nodes(Member).Record).Size
       End If
     End If
@@ -6658,6 +6694,11 @@ Private Sub EmitTakeOne(Unit As SourceUnit, State As EmitState, ByVal Member As 
   If (Unit.Nodes(Member).Bounds = DYNAMIC_BOUNDS) Then
     EmitDeclareArray Unit, State, Member, Place, OldPlace, Mode
   ElseIf (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
+    If IsVariantRecord(Unit, Unit.Nodes(Member).Record) Then
+      'Only adopt comes here (EmitRecordTakeWalk): the DLL's bytes become Empty.
+      AddLine State, "  store [24 x i8] zeroinitializer, ptr " & Place
+      Exit Sub
+    End If
     EmitRecordTakeWalk Unit, State, Unit.Nodes(Member).Record, Place, OldPlace, Mode
   Else
     EmitElementWork Unit, State, Member, Place, OldPlace, Mode
@@ -6676,6 +6717,12 @@ Private Sub EmitDeclareArray(Unit As SourceUnit, State As EmitState, ByVal Membe
 
   Name = NewTemp(State)
   Label = Mid$(Name, 2)
+  If (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
+    If IsVariantRecord(Unit, Unit.Nodes(Member).Record) Then
+      EmitDeclareVariantArray State, Name, Place, OldPlace, Mode
+      Exit Sub
+    End If
+  End If
   Elements = ElementsNeedRelease(Unit, Member)
   If (Unit.Nodes(Member).Flags = TYPE_RECORD) Then Inner = RecordHasArrays(Unit, Unit.Nodes(Member).Record)
   Size = CStr(ElementBytes(Unit, Member))
@@ -6743,6 +6790,43 @@ Private Sub EmitDeclareArray(Unit As SourceUnit, State As EmitState, ByVal Membe
         AddLine State, "  " & Name & ".failed = icmp ne i32 " & Name & ".result, 0"
         AddLine State, "  br i1 " & Name & ".failed, label %" & Label & ".raise, label %" & Label & ".next"
       End If
+      AddLine State, Label & ".raise:"
+      If State.RecordsErrors Then
+        AddLine State, "  call void @ube.seterror.record(ptr %ctx, i32 " & Name & ".result)"
+      Else
+        AddLine State, "  call void @ube.seterror(ptr %ctx, i32 " & Name & ".result)"
+      End If
+      AddLine State, "  store i8 1, ptr %kept"
+      AddLine State, "  br label %" & Label & ".next"
+      AddLine State, Label & ".next:"
+  End Select
+End Sub
+
+'Writes the work of EmitRecordTakeWalk (Mode) on a dynamic Variant array at Place (Name: a new temporary; OldPlace
+'its block as the call started, for take): fits and lock as for any array; nothing is copied before the call, and
+'nothing in its elements is taken after it (0.0.269). take: @ube.array.keep unlocks it, and when the DLL replaced
+'or emptied it gives the DLL's back and puts the old one back, error 13; adopt: the DLL's array in a record it
+'made is given back and the member left empty, error 13. The error joins %kept.
+Private Sub EmitDeclareVariantArray(State As EmitState, ByVal Name As String, ByVal Place As String, ByVal OldPlace As String, ByVal Mode As String)
+  Dim Label As String
+
+  Label = Mid$(Name, 2)
+  AddLine State, "  " & Name & ".block = load ptr, ptr " & Place
+  Select Case Mode
+    Case "fits"
+      AddLine State, "  " & Name & ".fits = call i1 @ube.array.fits(ptr " & Name & ".block)"
+      EmitAndOk State, Name & ".fits"
+    Case "lock"
+      AddLine State, "  call void @ube.array.hold(ptr " & Name & ".block)"
+    Case "take", "adopt"
+      If (Mode = "take") Then
+        AddLine State, "  " & Name & ".old = load ptr, ptr " & OldPlace
+      Else
+        AddLine State, "  " & Name & ".old = getelementptr i8, ptr null, i64 0"
+      End If
+      AddLine State, "  " & Name & ".result = call i32 @ube.array.keep(ptr " & Place & ", ptr " & Name & ".old)"
+      AddLine State, "  " & Name & ".failed = icmp ne i32 " & Name & ".result, 0"
+      AddLine State, "  br i1 " & Name & ".failed, label %" & Label & ".raise, label %" & Label & ".next"
       AddLine State, Label & ".raise:"
       If State.RecordsErrors Then
         AddLine State, "  call void @ube.seterror.record(ptr %ctx, i32 " & Name & ".result)"

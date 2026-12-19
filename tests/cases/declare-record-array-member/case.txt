@@ -1,4 +1,0 @@
-# A record with a dynamic Variant array in a Declare is not supported yet (a DLL may change a Variant's kind as well
-# as its text; dynamic arrays go as 64-bit SAFEARRAYs since 0.0.265, of Strings and records since 0.0.266).
-compiler-exit = 1
-message = {source}(5,51): error: Records with Variants in a Declare are not supported yet.

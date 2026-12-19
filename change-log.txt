@@ -1,5 +1,17 @@
 UBE: list of changes, newest first.
 
+- **0.0.269** (2026-12-19): a record with Variants in a Declare (refused until now; the owner's choice,
+  2026-12-19: "Simple meaning").
+  - A Variant member, a fixed array of them, or one in a record inside goes as its 24 bytes, as UBE holds it (its
+    VarType at 0, a number at 8, as Windows' VARIANT has numbers). Nothing in it is taken back after the call: what
+    the DLL writes there stays as written, and what it means is the program's responsibility, as with CopyMemory.
+  - A dynamic Variant array goes locked, as other arrays do (0.0.265). One the DLL replaces or empties is error 13:
+    the program's array stays and the DLL's is given back to SafeArrayDestroy.
+  - A Variant in a record of an array the DLL hands over as its own (0.0.266) becomes Empty: its bytes are OLE's.
+  - The record's Strings and other arrays are taken as before.
+  - Cases: declare-record-variant (new, through CallWindowProcW with AddressOf); declare-record-variant-member and
+    declare-record-array-member (the refusals) are gone.
+
 - **0.0.268** (2026-12-19): 0.0.267 taken back: a String's header is 8 bytes again (the characters' number only).
   The owner made clear (2026-12-19) that UBE's goal is VB6's language and its functions, not DLLs written for VB6
   or OLE's ways of passing data, so a String readable as a BSTR has no use, and it cost 8 bytes per String.

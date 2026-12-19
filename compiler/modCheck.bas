@@ -888,36 +888,6 @@ Private Function CheckProcedures(Unit As SourceUnit, Scope As NameScope) As Bool
   CheckProcedures = True
 End Function
 
-'Returns what a record (TypeNode) holds that a Declare cannot take yet, Depth records down, for the message
-'"Records with ... in a Declare are not supported yet.": "Variants" (a DLL may change one's kind as well as its
-'text), also as the elements of its arrays or in the records they hold; "" when it holds none. Strings are taken
-'(their UTF-16 addresses, StringTakeUnits after the call); a dynamic array goes as UBE's 64-bit SAFEARRAY, locked
-'during the call (0.0.265, its Strings and records since 0.0.266; the owner's choices, 2026-12-18 and 2026-12-19;
-'modEmit: EmitCall).
-Private Function DeclareRecordGap(Unit As SourceUnit, ByVal TypeNode As Long, ByVal Depth As Long) As String
-  Dim Member As Long
-  Dim Inner As String
-
-  If ((TypeNode = 0) Or (Depth > 1000)) Then Exit Function
-  Member = Unit.Nodes(TypeNode).FirstChild
-  Do While (Member <> 0)
-    If (Unit.Nodes(Member).Kind = NODE_DIM) Then
-      If (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
-        If IsVariantRecord(Unit, Unit.Nodes(Member).Record) Then
-          DeclareRecordGap = "Variants"
-          Exit Function
-        End If
-        Inner = DeclareRecordGap(Unit, Unit.Nodes(Member).Record, (Depth + 1))
-        If (Len(Inner) > 0) Then
-          DeclareRecordGap = Inner
-          Exit Function
-        End If
-      End If
-    End If
-    Member = Unit.Nodes(Member).NextSibling
-  Loop
-End Function
-
 'Checks that UBE's library has what a Declare's Strings need (Procedure: any procedure; the owner's choices,
 '2026-12-18): StringFromUnits for one that gives a String (the UTF-16 text at the address it gives is copied
 'with it), StringTakeUnits for a ByRef String parameter (the text the DLL points the variable at is copied);
@@ -3281,8 +3251,8 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
             'A record ByRef goes to Windows as its address, laid out as C lays it out (LANGUAGE.md, 64-bit and
             'native); its Strings as the addresses of their UTF-16 text, taken back after the call (the owner's
             'choice, 2026-12-18; VB6 turns them into ANSI copies), its dynamic arrays as UBE's 64-bit SAFEARRAYs,
-            'locked during the call (0.0.265; of Strings and records 0.0.266). Not yet: a Declare's record value,
-            'and a record with Variants (DeclareRecordGap).
+            'locked during the call (0.0.265; of Strings and records 0.0.266), its Variants as their 24 bytes (0.0.269,
+            'nothing taken back; modEmit: EmitRecordTakeWalk). Not yet: a Declare's record value.
             If IsVariantRecord(Unit, Unit.Nodes(Node).Record) Then
               SetErrorAt Unit, Unit.Nodes(Node).Extra, "A Variant in a Declare is not supported yet."
               Exit Function
@@ -3291,9 +3261,6 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
               Exit Function
             ElseIf RecordHasObjects(Unit, Unit.Nodes(Node).Record) Then
               SetErrorAt Unit, Unit.Nodes(Node).Extra, TokenText(Unit, Unit.Nodes(Node).Extra) & " holds objects of the program's classes; a DLL (Declare) cannot take or give them."
-              Exit Function
-            ElseIf (Len(DeclareRecordGap(Unit, Unit.Nodes(Node).Record, 0)) > 0) Then
-              SetErrorAt Unit, Unit.Nodes(Node).Extra, "Records with " & DeclareRecordGap(Unit, Unit.Nodes(Node).Record, 0) & " in a Declare are not supported yet."
               Exit Function
             End If
           End If
@@ -8829,9 +8796,6 @@ Private Function CheckDeclareArgument(Unit As SourceUnit, ByVal Argument As Long
       Record = ReferenceRecord(Unit, Top)
       If RecordHasObjects(Unit, Record) Then
         SetErrorAt Unit, Start, "This record holds objects of the program's classes; a DLL (Declare) cannot take or give them."
-        Exit Function
-      ElseIf (Len(DeclareRecordGap(Unit, Record, 0)) > 0) Then
-        SetErrorAt Unit, Start, "Records with " & DeclareRecordGap(Unit, Record, 0) & " in a Declare are not supported yet."
         Exit Function
       ElseIf (RecordHasStrings(Unit, Record) And (FindLibraryProcedure(Unit, "strings", "stringtakeunits") = 0)) Then
         'Its Strings go as the addresses of their UTF-16 text, taken back after the call (CheckStringTaking).
