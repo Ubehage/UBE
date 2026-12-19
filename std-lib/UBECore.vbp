@@ -5,6 +5,7 @@ Module=ConsoleStream; ConsoleStream.bas
 Class=Console; Console.cls
 Module=Dates; Dates.bas
 Module=Variants; Variants.bas
+Module=Decimals; Decimals.bas
 Module=Interaction; Interaction.bas
 Module=Formatting; Formatting.bas
 Module=Files; Files.bas

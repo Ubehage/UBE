@@ -1,5 +1,20 @@
 UBE: list of changes, newest first.
 
+- **0.0.271** (2026-12-19): the Decimal value (VarType 14): CDec, and a Decimal held, shown, converted and compared.
+  - CDec makes a Decimal from every type and from text, as VB6 does: a Double through its 15 significant digits, a
+    Single its 7, text rounded half to even to the most places (up to 28) that fit 96 bits; too large is error 6, no
+    number 13, Null 94. VarType gives 14 and TypeName "Decimal". "-0" is 0.
+  - A Decimal is held in a Variant's 24 bytes as Windows' DECIMAL lays it out: its scale and sign in the two bytes
+    after the VarType, its high 32 bits in the next four, its low 64 bits where the number goes. No String place is
+    used, so copying and freeing a Variant need no new test (one cost 20% in a Variant loop: variant-speed).
+  - CStr, & and Str show it as VB6 does (no zeros at the end; Str has no 0 before the point). CLng, CInt, CByte,
+    CLngLng, CCur round it exactly, half to even (VB6 goes through a Double: CLng of 2.5000000000000000000000000001
+    is 3 in UBE, 2 in VB6); CDbl and CSng are correctly rounded. Comparisons with every type are exact. Hex of one
+    beyond a Long has its 64-bit digits and one beyond the dates is error 6 as a Date, as for a Double in a Variant.
+  - CInt now takes its value as an Integer parameter, as CByte and CLngLng do, so the conversion is the parameter's
+    store (it went through a Double, which lost a Decimal's last digits).
+  - Arithmetic with a Decimal, and Fix, Int, Abs, Sgn and Round of one, are error 13 until the next versions.
+  - Cases: decimal-cdec, decimal-convert, decimal-held and decimal-held-no-leak (new).
 - **0.0.270** (2026-12-19): a Variant parameter and an array parameter in a Declare (refused until now).
   - A Variant parameter goes as the address of its 24 bytes, as UBE holds it (0.0.269's meaning for a record's
     Variants); ByVal gives the address of a copy. Nothing is taken back after the call.

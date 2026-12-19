@@ -2397,6 +2397,96 @@ Private Function StringReadScaled(ByVal Text As LongPtr, ByVal Scale As Long, By
   End If
 End Function
 
+'Reads a String as a Decimal (CDec of text, VB6 measured 2026-12-19) by StringToWhole's rules: returns its digits
+'as a whole number of at most 96 bits, with the sign, and sets Scale to how many of them come after the point (0
+'to 28). That is as many as the text's digits need (zeros at the end left out, as VB6 does), at most 28; when the
+'number does not fit 96 bits at those places, one place fewer, and so on, each time rounded half to even from
+'the text's own digits. No number: error 13; too large for a Decimal: error 6.
+Public Function StringToDecimal(ByVal Text As String, ByRef Scale As Long) As Long128
+  Dim Fault As Long
+  Dim Value As Long128
+
+  Scale = StringDecimalPlaces(StrPtr(Text))
+  Do
+    Value = StringReadScaled(StrPtr(Text), Scale, Fault)
+    If (Fault = 13) Then Err.Raise 13
+    If (Fault = 0) Then
+      If ((Value <= 79228162514264337593543950335) And (Value >= -79228162514264337593543950335)) Then Exit Do
+    End If
+    If (Scale = 0) Then Err.Raise 6
+    Scale = (Scale - 1)
+  Loop
+  StringToDecimal = Value
+End Function
+
+'Returns how many places after the point the digits of a number in text need (StringToDecimal): its digits after
+'the point without the zeros at the end, less its exponent, from 0 to 28 (0 for &H and &O numbers). Text that is
+'no number gives any count; StringReadScaled finds it out.
+Private Function StringDecimalPlaces(ByVal Text As LongPtr) As Long
+  Dim First As LongLong
+  Dim Last As LongLong
+  Dim Unit As Long
+  Dim Digit As Long
+  Dim Count As LongLong
+  Dim Needed As LongLong
+  Dim Exponent As LongLong
+  Dim ExponentNegative As Boolean
+
+  First = 0
+  Last = (StringLength(Text) - 1)
+  Call StringTrimRange(Text, First, Last)
+  If (First > Last) Then Exit Function
+  Unit = StringUnitAt(Text, First)
+  If ((Unit = 43) Or (Unit = 45)) Then
+    First = (First + 1)
+    Do While (First <= Last)
+      If Not StringIsSpace(StringUnitAt(Text, First)) Then Exit Do
+      First = (First + 1)
+    Loop
+    If (First > Last) Then Exit Function
+  End If
+  If (StringUnitAt(Text, First) = 38) Then Exit Function
+  Do While (First <= Last)
+    If (StringDigit(StringUnitAt(Text, First)) < 0) Then Exit Do
+    First = (First + 1)
+  Loop
+  If (First <= Last) Then
+    If (StringUnitAt(Text, First) = 46) Then
+      First = (First + 1)
+      Do While (First <= Last)
+        Digit = StringDigit(StringUnitAt(Text, First))
+        If (Digit < 0) Then Exit Do
+        Count = (Count + 1)
+        If (Digit <> 0) Then Needed = Count
+        First = (First + 1)
+      Loop
+    End If
+  End If
+  If (First < Last) Then
+    If ((StringUnitAt(Text, First) Or 32) = 101) Then
+      First = (First + 1)
+      Unit = StringUnitAt(Text, First)
+      If ((Unit = 43) Or (Unit = 45)) Then
+        ExponentNegative = (Unit = 45)
+        First = (First + 1)
+      End If
+      Do While (First <= Last)
+        Digit = StringDigit(StringUnitAt(Text, First))
+        If (Digit < 0) Then Exit Do
+        If (Exponent < 1000000000) Then Exponent = ((Exponent * 10) + Digit)
+        First = (First + 1)
+      Loop
+      If ExponentNegative Then Exponent = -Exponent
+    End If
+  End If
+  Needed = (Needed - Exponent)
+  If (Needed > 28) Then
+    StringDecimalPlaces = 28
+  ElseIf (Needed > 0) Then
+    StringDecimalPlaces = Needed
+  End If
+End Function
+
 'Reads &H or &O digits with a type character (First at the &) as a program does, by their size, and the sign
 'before them. Returns the value and sets Fault to 0, or leaves it 13 (no such number) or sets 6 (too large).
 'The value is gathered in two halves of 32 bits, so nothing overflows on the way.

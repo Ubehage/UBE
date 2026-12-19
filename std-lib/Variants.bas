@@ -7,13 +7,15 @@ Option Explicit
 
 'A Variant: 24 bytes, the size of Windows' VARIANT. Kind is its VarType (vbEmpty 0, vbNull 1, vbInteger 2,
 'vbLong 3, vbSingle 4, vbDouble 5, vbCurrency 6, vbDate 7, vbString 8, vbObject 9, vbError 10 (only a missing
-'Optional parameter: Number 448), vbBoolean 11, vbByte 17, vbLongLong 20, and UBE's vbLong128 128);
+'Optional parameter: Number 448), vbBoolean 11, vbDecimal 14, vbByte 17, vbLongLong 20, and UBE's vbLong128 128);
 'Number holds a whole number, a Boolean (-1 or 0), a Currency's 1/10000ths, a Single's, Double's or Date's
 'bits as a Double, or an object's address (0 for Nothing; the Variant holds a reference to it); Text holds a
 'String's characters (else it is empty). A Long128 fills both: its low 64 bits in Number, its high 64 bits
-'where Text is (as Windows' VARIANT holds a 16-byte Decimal), so Text is no String then. An array (vbArray 8192 plus
-'its elements' VarType, 12 for Variants) has the address of its block in Number (as a dynamic array's place, 0 for
-'none) and Text 0; the compiler copies and frees it (modEmit: EmitVariantArrayRoutines). The compiler's copy
+'where Text is (as Windows' VARIANT holds a 16-byte Decimal), so Text is no String then. A Decimal (14) is laid
+'out as Windows' DECIMAL, with Text left empty: its scale in byte 2 and its sign in byte 3 (beside Kind), its
+'high 32 bits in bytes 4 to 7, its low 64 bits in Number (VariantDecimalBits).
+'An array (vbArray 8192 plus its elements' VarType, 12 for Variants) has the address of its block in Number (as a
+'dynamic array's place, 0 for none) and Text 0; the compiler copies and frees it (modEmit: EmitVariantArrayRoutines). The compiler's copy
 'and free look at Kind first (modEmit: EmitRecordWalk, EmitVariantPut, EmitReleaseTemp), and code here that
 'gives Text a String clears that place first when Kind is 128. The compiler writes these places directly
 '(modEmit: EmitVariantStore) and copies and frees an object's reference (EmitRecordWalk), so their order and
@@ -111,6 +113,8 @@ Private Function KindName(ByVal Kind As Long) As String
       KindName = "Boolean"
     Case 12
       KindName = "Variant"
+    Case 14
+      KindName = "Decimal"
     Case 17
       KindName = "Byte"
     Case 20
@@ -165,6 +169,21 @@ End Function
 
 'Returns an empty Variant: the word Empty where no Variant takes it directly (L = Empty, Empty + 1,
 'Left$(Empty, 1)), under that name (the compiler's alias, modCheck AddLibraryAliases), so it is read as VB6 reads
+'Returns a value as a Decimal (VB6: CDec, a Variant whose VarType is vbDecimal; since 0.0.271): as
+'VariantToDecimal reads it, kept by VariantDecimal. Null is error 94, text that is no number error 13, a value
+'beyond a Decimal's (79228162514264337593543950335 either way) error 6.
+Public Function CDec(ByVal Value As Variant) As Variant
+  Dim Scale As Long
+  Dim Number As Long128
+
+  On Error GoTo Failed
+  Number = VariantToDecimal(Value, Scale)
+  CDec = VariantDecimal(Number, Scale)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
 'an empty Variant (measured 2026-12-18): 0, "" or False. It cannot fail.
 Private Function VariantEmpty() As Variant
 End Function
@@ -303,6 +322,8 @@ Private Function VariantToLong128(Value As Variant) As Long128
       VariantToLong128 = Value.Number
     Case 128
       VariantToLong128 = VariantLong128Bits(Value)
+    Case 14
+      VariantToLong128 = VariantDecimalWhole(Value)
     Case 4, 5, 7
       VariantToLong128 = VariantBits(Value)
     Case 6
@@ -314,6 +335,139 @@ Private Function VariantToLong128(Value As Variant) As Long128
     Case Else
       Err.Raise 13
   End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns the Decimal a Variant of Kind 14 holds as its digits with their sign (Decimals' form), and sets Scale to
+'its scale, laid out as Windows' DECIMAL: its scale in byte 2, its sign in byte 3 (128: negative), its high 32
+'bits in bytes 4 to 7 and its low 64 bits in Number.
+Private Function VariantDecimalBits(Value As Variant, ByRef Scale As Long) As Long128
+  Dim High As LongLong
+  Dim Low As Long128
+
+  Scale = PeekByte(VarPtr(Value) + 2)
+  High = PeekLong(VarPtr(Value) + 4)
+  If (High < 0) Then High = (High + 4294967296)
+  Low = Value.Number
+  If (Low < 0) Then Low = (Low + 18446744073709551616)
+  VariantDecimalBits = (((CLng128(High) * 4294967296) * 4294967296) + Low)
+  If ((PeekByte(VarPtr(Value) + 3) And 128) <> 0) Then VariantDecimalBits = -VariantDecimalBits
+End Function
+
+'Returns a Variant that holds a Decimal (Number: its digits with their sign; Scale: 0 to 28), kept as
+'VariantDecimalBits reads it. Digits beyond 96 bits are error 6. A 0 has no sign (VB6 keeps the sign of "-0",
+'which it writes as 0 and Str as " 0").
+Private Function VariantDecimal(ByVal Number As Long128, ByVal Scale As Long) As Variant
+  Dim Result As Variant
+  Dim Size As Long128
+  Dim High As LongLong
+  Dim Low As Long128
+
+  On Error GoTo Failed
+  If ((Number > 79228162514264337593543950335) Or (Number < -79228162514264337593543950335)) Then Err.Raise 6
+  If (Number < 0) Then Size = -Number Else Size = Number
+  High = (Size \ 18446744073709551616)
+  Low = (Size - (CLng128(High) * 18446744073709551616))
+  If (Low > 9223372036854775807) Then Low = (Low - 18446744073709551616)
+  If (High > 2147483647) Then High = (High - 4294967296)
+  Result.Kind = 14
+  Result.Number = Low
+  PokeByte (VarPtr(Result) + 2), Scale
+  If (Number < 0) Then PokeByte (VarPtr(Result) + 3), 128
+  PokeLong (VarPtr(Result) + 4), High
+  VariantDecimal = Result
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns a Variant's value as a Decimal's digits with their sign, and sets Scale to its scale, as CDec makes it
+'(VB6, measured 2026-12-19): whole numbers, Booleans (-1, 0) and Empty (0) as they are, a Currency with its four
+'places, a Double or Date by the 15 significant digits CStr writes and a Single by its 7, text read as a number
+'(StringToDecimal: rounded half to even to at most 28 places), a Decimal as it is. Null is error 94, text that is
+'no number error 13, a Single or Double beyond a Decimal error 6 (VariantDecimal checks the rest).
+Private Function VariantToDecimal(Value As Variant, ByRef Scale As Long) As Long128
+  Dim S As Single
+  Dim D As Double
+
+  On Error GoTo Failed
+  Scale = 0
+  Select Case Value.Kind
+    Case 0
+      VariantToDecimal = 0
+    Case 1
+      Err.Raise 94
+    Case 2, 3, 11, 17, 20
+      VariantToDecimal = Value.Number
+    Case 128
+      VariantToDecimal = VariantLong128Bits(Value)
+    Case 14
+      VariantToDecimal = VariantDecimalBits(Value, Scale)
+    Case 4
+      S = VariantBits(Value)
+      If Not ((S > -1E+30) And (S < 1E+30)) Then Err.Raise 6
+      VariantToDecimal = StringToDecimal(CStr(S), Scale)
+    Case 5, 7
+      D = VariantBits(Value)
+      If Not ((D > -1E+30) And (D < 1E+30)) Then Err.Raise 6
+      VariantToDecimal = StringToDecimal(CStr(D), Scale)
+    Case 6
+      VariantToDecimal = Value.Number
+      Scale = 4
+    Case 8
+      VariantToDecimal = StringToDecimal(Value.Text, Scale)
+    Case 9
+      RefuseNoValue Value
+    Case Else
+      Err.Raise 13
+  End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns the Decimal a Variant of Kind 14 holds rounded half to even to a whole number (as VB6 reads one as a
+'Byte, Integer or Long; exactly, where VB6 goes through a Double: 2.5000000000000000000000000001 is 3).
+Private Function VariantDecimalWhole(Value As Variant) As Long128
+  Dim Scale As Long
+  Dim Number As Long128
+
+  On Error GoTo Failed
+  Number = VariantDecimalBits(Value, Scale)
+  VariantDecimalWhole = DecimalRound(Number, Scale, 0)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns the Decimal a Variant of Kind 14 holds as CStr writes it (DecimalText).
+Private Function VariantDecimalText(Value As Variant) As String
+  Dim Scale As Long
+  Dim Number As Long128
+
+  On Error GoTo Failed
+  Number = VariantDecimalBits(Value, Scale)
+  VariantDecimalText = DecimalText(Number, Scale)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns the Decimal a Variant of Kind 14 holds as a Currency: rounded half to even to four places (VB6:
+'2.00005 is 2, 2.00015 is 2.0002); beyond a Currency's range error 6.
+Private Function VariantDecimalCurrency(Value As Variant) As Currency
+  Dim Scale As Long
+  Dim Number As Long128
+  Dim C As Currency
+
+  On Error GoTo Failed
+  Number = VariantDecimalBits(Value, Scale)
+  Number = DecimalRound(Number, Scale, 4)
+  If ((Number > 9223372036854775807) Or (Number < (-9223372036854775807 - 1))) Then Err.Raise 6
+  PokeLongLong VarPtr(C), Number
+  VariantDecimalCurrency = C
   Exit Function
 Failed:
   Err.Raise Err.Number
@@ -332,6 +486,8 @@ Private Function VariantToWhole(Value As Variant) As LongLong
       VariantToWhole = Value.Number
     Case 128
       VariantToWhole = VariantLong128Bits(Value)
+    Case 14
+      VariantToWhole = VariantDecimalWhole(Value)
     Case 4, 5, 7
       VariantToWhole = VariantBits(Value)
     Case 6
@@ -364,6 +520,8 @@ End Function
 
 'Returns a Variant's value as a Boolean.
 Private Function VariantToBoolean(Value As Variant) As Boolean
+  Dim Scale As Long
+
   On Error GoTo Failed
   Select Case Value.Kind
     Case 0
@@ -374,6 +532,8 @@ Private Function VariantToBoolean(Value As Variant) As Boolean
       VariantToBoolean = (Value.Number <> 0)
     Case 128
       VariantToBoolean = (VariantLong128Bits(Value) <> 0)
+    Case 14
+      VariantToBoolean = (VariantDecimalBits(Value, Scale) <> 0)
     Case 4, 5, 7
       VariantToBoolean = (VariantBits(Value) <> 0)
     Case 6
@@ -413,6 +573,8 @@ Private Function VariantToDouble(Value As Variant) As Double
       VariantToDouble = Value.Number
     Case 128
       VariantToDouble = VariantLong128Bits(Value)
+    Case 14
+      VariantToDouble = VariantDecimalText(Value)
     Case 4, 5, 7
       VariantToDouble = VariantBits(Value)
     Case 6
@@ -436,6 +598,8 @@ Private Function VariantToSingle(Value As Variant) As Single
   On Error GoTo Failed
   If (Value.Kind = 8) Then
     S = Value.Text
+  ElseIf (Value.Kind = 14) Then
+    S = VariantDecimalText(Value)
   Else
     S = VariantToDouble(Value)
   End If
@@ -457,6 +621,8 @@ Private Function VariantToCurrency(Value As Variant) As Currency
       VariantToCurrency = Value.Number
     Case 128
       VariantToCurrency = VariantLong128Bits(Value)
+    Case 14
+      VariantToCurrency = VariantDecimalCurrency(Value)
     Case 4, 5, 7
       VariantToCurrency = VariantBits(Value)
     Case 6
@@ -509,6 +675,8 @@ Private Function VariantToString(Value As Variant) As String
       VariantToString = Value.Number
     Case 128
       VariantToString = VariantLong128Bits(Value)
+    Case 14
+      VariantToString = VariantDecimalText(Value)
     Case 11
       VariantToString = (Value.Number <> 0)
     Case 4
@@ -558,8 +726,8 @@ Private Function VariantMakeText(Value As Variant) As Long
   'What it held is a number, a Boolean, a Date or Empty (VariantToString refuses the rest): kept without memory.
   Old = Value
   Changed = True
-  'A Long128's high bits are where Text goes: no String to free. Storing a whole value leaves them unfreed
-  'and puts 0 there (VarPtr would tell LLVM the Variant may change behind the caller's back).
+  'A Long128's high bits are where Text goes: no String to free. Storing a whole value leaves them unfreed and
+  'puts 0 there (VarPtr would tell LLVM the Variant may change behind the caller's back).
   If (Value.Kind = 128) Then Value = 0
   Value.Kind = 8
   Value.Number = 0
@@ -877,7 +1045,8 @@ Private Sub VariantLoadHeld(Value As Variant, ByVal Target As LongPtr)
   If (Kind = 128) Then PokeLongLong VarPtr(Value) + 16, PeekLongLong(Target + 16)
   'The object's count of references is at 8 (modEmit: @ube.obj.addref).
   If ((Kind = 9) And (Number <> 0)) Then PokeLongLong (Number + 8), (PeekLongLong(Number + 8) + 1)
-  PokeLongLong VarPtr(Value), Kind
+  'A Decimal's scale, sign and high 32 bits are in the 6 bytes after Kind.
+  If (Kind = 14) Then PokeLongLong VarPtr(Value), PeekLongLong(Target) Else PokeLongLong VarPtr(Value), Kind
   Exit Sub
 Failed:
   Err.Raise Err.Number
@@ -1355,6 +1524,8 @@ Private Function VariantArithmeticAll(ByVal Operation As Long, LeftValue As Vari
     VariantArithmeticAll = Null
     Exit Function
   End If
+  'Arithmetic with a Decimal is not built yet: error 13.
+  If ((LeftValue.Kind = 14) Or (RightValue.Kind = 14)) Then Err.Raise 13
   If (Operation = 9) Then
     If (((LeftValue.Kind = 8) Or (LeftValue.Kind = 0)) And ((RightValue.Kind = 8) Or (RightValue.Kind = 0)) And ((LeftValue.Kind = 8) Or (RightValue.Kind = 8))) Then
       VariantArithmeticAll = VariantToString(LeftValue) & VariantToString(RightValue)
@@ -1592,6 +1763,10 @@ Private Function NumberOrder(First As Variant, Other As Variant) As Long
   On Error GoTo Failed
   FirstClass = VariantClass(First.Kind)
   SecondClass = VariantClass(Other.Kind)
+  If ((FirstClass = 14) Or (SecondClass = 14)) Then
+    NumberOrder = DecimalNumberOrder(First, Other)
+    Exit Function
+  End If
   If (IsWholeClass(FirstClass) And IsWholeClass(SecondClass) And ((FirstClass = 128) Or (SecondClass = 128))) Then
     'With a Long128: exactly, in 128 bits.
     WA = VariantToLong128(First)
@@ -1635,6 +1810,69 @@ Private Function NumberOrder(First As Variant, Other As Variant) As Long
   Exit Function
 Failed:
   Err.Raise Err.Number
+End Function
+
+'Returns -1, 0 or 1 as First is below, equal to or above Other when either holds a Decimal (NumberOrder), as VB6
+'compares them (measured 2026-12-19): exactly, the other value made a Decimal as CDec makes it (a Double by its 15
+'digits, so CDec(0.1) = 0.1 is True), a Long128 as it is; a Single, Double or Date beyond a Decimal's range is
+'larger or smaller by its sign.
+Private Function DecimalNumberOrder(First As Variant, Other As Variant) As Long
+  Dim A As Long128
+  Dim B As Long128
+  Dim ScaleA As Long
+  Dim ScaleB As Long
+  Dim Beyond As Long
+
+  On Error GoTo Failed
+  A = OrderDigits(First, ScaleA, Beyond)
+  If (Beyond <> 0) Then
+    DecimalNumberOrder = Beyond
+    Exit Function
+  End If
+  B = OrderDigits(Other, ScaleB, Beyond)
+  If (Beyond <> 0) Then
+    DecimalNumberOrder = -Beyond
+    Exit Function
+  End If
+  DecimalNumberOrder = DecimalOrder(A, ScaleA, B, ScaleB)
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns a number in a Variant as digits and a scale for DecimalNumberOrder: a Long128 as it is, a Single, Double
+'or Date by the 15 digits of its Double (VB6 compares a Single so too), any other as CDec makes it. A Single, Double
+'or Date beyond a Decimal sets Beyond to its sign (1 or -1) instead.
+Private Function OrderDigits(Value As Variant, ByRef Scale As Long, ByRef Beyond As Long) As Long128
+  Dim D As Double
+
+  On Error GoTo Failed
+  Scale = 0
+  Beyond = 0
+  Select Case Value.Kind
+    Case 128
+      OrderDigits = VariantLong128Bits(Value)
+    Case 4, 5, 7
+      D = VariantBits(Value)
+      OrderDigits = DoubleDigits(D, Scale, Beyond)
+    Case Else
+      OrderDigits = VariantToDecimal(Value, Scale)
+  End Select
+  Exit Function
+Failed:
+  Err.Raise Err.Number
+End Function
+
+'Returns a Double as a Decimal's digits by its 15 significant digits (OrderDigits), and sets Scale; one beyond a
+'Decimal (error 6 from StringToDecimal) sets Beyond to its sign instead. Any other error goes on to the caller.
+Private Function DoubleDigits(ByVal D As Double, ByRef Scale As Long, ByRef Beyond As Long) As Long128
+  On Error GoTo Outside
+  If Not ((D > -1E+30) And (D < 1E+30)) Then GoTo Outside
+  DoubleDigits = StringToDecimal(CStr(D), Scale)
+  Exit Function
+Outside:
+  If ((Err.Number <> 0) And (Err.Number <> 6)) Then Err.Raise Err.Number
+  If (D > 0) Then Beyond = 1 Else Beyond = -1
 End Function
 
 'Returns a Currency or a whole number (not a Long128) in a Variant as ten-thousandths in a Long128 (Class: its
@@ -2047,6 +2285,7 @@ End Function
 'a Date its text (VB6: Str of a Variant Date is its date text); Null gives Null.
 Private Function VariantStr(Value As Variant) As Variant
   Dim S As Single
+  Dim Text As String
   Dim C As Currency
   Dim B As Boolean
 
@@ -2061,6 +2300,17 @@ Private Function VariantStr(Value As Variant) As Variant
       VariantStr = Str(VariantToWhole(Value))
     Case 128
       VariantStr = Str(VariantLong128Bits(Value))
+    Case 14
+      'As Str writes a Double: a space before a number that is not below 0, no 0 before the point.
+      Text = VariantDecimalText(Value)
+      If (Left$(Text, 1) = "-") Then
+        If (Left$(Text, 3) = "-0.") Then Text = ("-" & Mid$(Text, 3))
+      ElseIf (Left$(Text, 2) = "0.") Then
+        Text = (" " & Mid$(Text, 2))
+      Else
+        Text = (" " & Text)
+      End If
+      VariantStr = Text
     Case 4
       S = VariantToSingle(Value)
       VariantStr = Str(S)

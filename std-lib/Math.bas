@@ -102,11 +102,11 @@ Public Function CSng(ByVal Number As Single) As Single
   CSng = Number
 End Function
 
-'Returns a number as an Integer (VB6: CInt), a fraction rounded half to even (CInt(2.5) is 2, CInt(3.5) is 4).
-'One outside -32768 to 32767 after rounding is error 6 (Overflow).
-Public Function CInt(ByVal Number As Double) As Integer
-  If Not ((Number >= -32768.5) And (Number < 32767.5)) Then Err.Raise 6
-  CInt = Number
+'Returns a value as an Integer (VB6: CInt): a fraction rounded half to even (CInt(2.5) is 2, CInt(3.5) is 4),
+'text read as a number; one outside -32768 to 32767 is error 6, Null error 94. The conversion is the parameter's
+'store.
+Public Function CInt(ByVal Value As Integer) As Integer
+  CInt = Value
 End Function
 
 'Returns a value as a Boolean (VB6: CBool): True for any number but 0, text read as storing it does ("True",
