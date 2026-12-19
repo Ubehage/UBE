@@ -889,11 +889,11 @@ Private Function CheckProcedures(Unit As SourceUnit, Scope As NameScope) As Bool
 End Function
 
 'Returns what a record (TypeNode) holds that a Declare cannot take yet, Depth records down, for the message
-'"Records with ... in a Declare are not supported yet.": "dynamic arrays of Strings" or "dynamic arrays of
-'records with Strings or arrays" (their elements wait for copies kept during the call), "Variants" (a DLL may
-'change one's kind as well as its text); "" when it holds none of them. Strings are taken (their UTF-16
-'addresses, StringTakeUnits after the call); a dynamic array of plain elements goes as UBE's 64-bit SAFEARRAY,
-'locked during the call (0.0.265; the owner's choices, 2026-12-18 and 2026-12-19; modEmit: EmitCall).
+'"Records with ... in a Declare are not supported yet.": "Variants" (a DLL may change one's kind as well as its
+'text), also as the elements of its arrays or in the records they hold; "" when it holds none. Strings are taken
+'(their UTF-16 addresses, StringTakeUnits after the call); a dynamic array goes as UBE's 64-bit SAFEARRAY, locked
+'during the call (0.0.265, its Strings and records since 0.0.266; the owner's choices, 2026-12-18 and 2026-12-19;
+'modEmit: EmitCall).
 Private Function DeclareRecordGap(Unit As SourceUnit, ByVal TypeNode As Long, ByVal Depth As Long) As String
   Dim Member As Long
   Dim Inner As String
@@ -902,20 +902,7 @@ Private Function DeclareRecordGap(Unit As SourceUnit, ByVal TypeNode As Long, By
   Member = Unit.Nodes(TypeNode).FirstChild
   Do While (Member <> 0)
     If (Unit.Nodes(Member).Kind = NODE_DIM) Then
-      If (Unit.Nodes(Member).Bounds = DYNAMIC_BOUNDS) Then
-        If (Unit.Nodes(Member).Flags = TYPE_STRING) Then
-          DeclareRecordGap = "dynamic arrays of Strings"
-          Exit Function
-        ElseIf (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
-          If IsVariantRecord(Unit, Unit.Nodes(Member).Record) Then
-            DeclareRecordGap = "Variants"
-            Exit Function
-          ElseIf RecordNeedsRoutines(Unit, Unit.Nodes(Member).Record) Then
-            DeclareRecordGap = "dynamic arrays of records with Strings or arrays"
-            Exit Function
-          End If
-        End If
-      ElseIf (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
+      If (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
         If IsVariantRecord(Unit, Unit.Nodes(Member).Record) Then
           DeclareRecordGap = "Variants"
           Exit Function
@@ -3294,8 +3281,8 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
             'A record ByRef goes to Windows as its address, laid out as C lays it out (LANGUAGE.md, 64-bit and
             'native); its Strings as the addresses of their UTF-16 text, taken back after the call (the owner's
             'choice, 2026-12-18; VB6 turns them into ANSI copies), its dynamic arrays as UBE's 64-bit SAFEARRAYs,
-            'locked during the call (0.0.265). Not yet: a Declare's record value, and a record with Variants or
-            'dynamic arrays of Strings or of records that hold them (DeclareRecordGap).
+            'locked during the call (0.0.265; of Strings and records 0.0.266). Not yet: a Declare's record value,
+            'and a record with Variants (DeclareRecordGap).
             If IsVariantRecord(Unit, Unit.Nodes(Node).Record) Then
               SetErrorAt Unit, Unit.Nodes(Node).Extra, "A Variant in a Declare is not supported yet."
               Exit Function

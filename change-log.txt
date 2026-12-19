@@ -1,5 +1,20 @@
 UBE: list of changes, newest first.
 
+- **0.0.266** (2026-12-19): a record's dynamic arrays of Strings, and of records with Strings or arrays, in a
+  Declare (refused until now). Only Variants in such a record are still refused (next).
+  - Each array goes as a locked SAFEARRAY (0.0.265) whose String elements are the addresses of their UTF-16 text,
+    as a record's Strings are (0.0.263), and whose record elements are laid out as records are.
+  - Before the call UBE keeps a copy of such an array's elements (freed after it; without memory for it the
+    statement fails with error 7, no call made), so after it each element is taken: a String element the DLL
+    pointed at new text gets a copy of that text (0 gives ""), its old String freed; a record element is taken as a
+    record is (its Strings, its arrays, in turn).
+  - An array the DLL replaces with one of its own (for example a VT_BSTR array) becomes UBE's copy: its texts
+    copied, the arrays in its records taken over, then the DLL's array given back to SafeArrayDestroy; the old
+    elements are freed. Null empties the array, freeing its elements. Another element size is error 13.
+  - Cases: declare-record-array-strings (through CallWindowProcW with AddressOf, as in 0.0.265),
+    declare-record-array-strings-no-leak (fails without the free of the copies or of a replaced array's old
+    Strings, checked with two changed compilers); declare-record-array-member now refuses a Variant array.
+
 - **0.0.265** (2026-12-19): a record with dynamic arrays in a Declare (refused until now), for arrays of plain
   elements (numbers, Booleans, Dates, fixed-length data, records without Strings or arrays).
   - Each array goes as UBE's own 64-bit SAFEARRAY (0.0.264), locked for the call (the owner's choice, 2026-12-19:
