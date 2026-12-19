@@ -1,5 +1,15 @@
 UBE: list of changes, newest first.
 
+- **0.0.273** (2026-12-19): the functions of a Decimal: \, Mod, ^, Fix, Int, Abs, Sgn, Round and Format.
+  - \ and Mod round a Decimal half to even to a whole number, as for a Double (a Long, or in 64 bits where VB6 gives
+    error 6 beyond a Long); ^ gives a Double. The logic operators already did so.
+  - Fix, Int and Abs keep a Decimal; Round rounds it half to even to the places asked for (below 0 error 5, more
+    places than it has change nothing); Sgn gives an Integer. Null gives Null.
+  - Format uses all of a Decimal's digits, with every number format and the named formats (halves away from zero,
+    as VB6).
+  - A Decimal works everywhere a number goes: math functions, Oct, Hex, an index, Left$, Select Case, If.
+  - Cases: decimal-functions, decimal-functions-edges, decimal-format and decimal-uses (new); decimal-ube-types and
+    decimal-held-no-leak cover the new functions too.
 - **0.0.272** (2026-12-19): Decimal arithmetic: + - * / and negation of a Decimal, and faster Long128 \ and Mod.
   - A Decimal with any number, a Date, a Boolean, Empty or text that is a number gives a Decimal, as VB6 does
     (measured): the other made a Decimal as CDec makes it, so a Double by its 15 digits; a LongLong or Long128 too

@@ -239,6 +239,8 @@ Private Function FormatPlain(Value As Variant, ByVal General As Boolean, ByRef F
     Case 128
       Wide = Value
       FormatPlain = CStr(Wide)
+    Case 14
+      FormatPlain = FormatMarked(CStr(Value))
     Case 4
       Small = Value
       FormatPlain = FormatMarked(CStr(Small))
@@ -520,7 +522,7 @@ End Sub
 'without zeros at either end, "" for zero; the value is 0.Digits times 10 ^ Point) and its sign; VALUE_NONE for
 'Empty and Null; VALUE_TEXT and the text itself for text that is no number nor a date. A Double has 15
 'significant digits, a Single 7 (as CStr writes them: VB6 formats that decimal form, so 2.675 is 2.68 with two
-'decimals), a Currency its four decimals, a Boolean is -1 or 0, a Date its number; text is read by the PC's
+'decimals), a Currency its four decimals, a Decimal all its digits, a Boolean is -1 or 0, a Date its number; text is read by the PC's
 'regional settings (FormatReadNumber), or as a date.
 Private Function FormatDigits(Value As Variant, ByRef Digits As String, ByRef Point As Long, ByRef Negative As Boolean, ByRef Text As String, ByRef Fault As Long) As Long
   Dim Whole As LongLong
@@ -528,6 +530,7 @@ Private Function FormatDigits(Value As Variant, ByRef Digits As String, ByRef Po
   Dim Small As Single
   Dim Number As Double
   Dim Money As Currency
+  Dim Shown As String
 
   On Error GoTo Failed
   FormatDigits = VALUE_NUMBER
@@ -540,6 +543,10 @@ Private Function FormatDigits(Value As Variant, ByRef Digits As String, ByRef Po
     Case 128
       Wide = Value
       FormatDigitsOfText CStr(Wide), Digits, Point, Negative
+    Case 14
+      'A Decimal: all its digits, as CStr writes them (VB6 formats them exactly, measured 2026-12-19).
+      Shown = CStr(Value)
+      FormatDigitsOfText Shown, Digits, Point, Negative
     Case 4
       Small = Value
       FormatDigitsOfText CStr(Small), Digits, Point, Negative

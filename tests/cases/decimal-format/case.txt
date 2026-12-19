@@ -1,0 +1,6 @@
+# Format of a Decimal with the named formats (Currency, Standard, Percent, Scientific, Yes/No, General Number,
+# Fixed) and number formats with sections, an exponent and 28 places: every digit counts, halves away from zero
+# (0.0.273). VB6's output (measured 2026-12-19 on this Danish PC; Format follows the PC's regional settings).
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt

@@ -1,6 +1,7 @@
 'Decimal arithmetic with UBE's own types and the results stored in other types (0.0.272): a LongLong or Long128
 'operand is made a Decimal (a Long128 beyond one is error 6), a Decimal stored into a Long is rounded half to
-'even, into a Double the nearest; a running sum of 0.1 stays exact. \, Mod and ^ come in 0.0.273.
+'even, into a Double the nearest; a running sum of 0.1 stays exact. \, Mod and ^ (0.0.273) with a
+'LongLong and a Long128: the Decimal rounded half to even to a whole number.
 Option Explicit
 
 'Writes a value with its VarType, or the error it gave.
@@ -57,6 +58,12 @@ Sub Main()
   Show "sum = 1", (Sum = 1), 0
   Show "double sum = 1", (Plain = 1), 0
   Err.Clear: V = D \ 2: Show "dec \ 2", V, Err.Number
+  LL = 9223372036854775807
+  Err.Clear: V = LL \ D: Show "longlong \ dec", V, Err.Number
+  W = 1000000000000000000000000000000
+  Err.Clear: V = W \ D: Show "long128 \ dec", V, Err.Number
+  Err.Clear: V = W Mod CDec("7.5"): Show "long128 mod dec", V, Err.Number
+  Err.Clear: V = CDec("9223372036854775807.5") \ 1: Show "dec beyond longlong \ 1", V, Err.Number
   Err.Clear: V = D Mod 2: Show "dec mod 2", V, Err.Number
   Err.Clear: V = D ^ 2: Show "dec ^ 2", V, Err.Number
 End Sub

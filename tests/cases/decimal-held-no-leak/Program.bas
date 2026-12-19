@@ -33,6 +33,8 @@ Function Main() As Long
     W = CDec(CCur(I) / 4)
     W = (((X(1) * CDec("3.5")) + CDec(I)) / 7) - X(1)
     W = -W
+    S = Format(X(1), "0.00") & CStr(Round(X(1), 3)) & CStr(Int(W)) & CStr(Fix(X(1))) & CStr(Abs(X(1))) & CStr(Sgn(X(1)))
+    W = (CDec(I) \ 7) + (CDec(I) Mod 7) + (CDec("1.5") ^ 2)
     V = Empty
   Next I
   If (CStr(A(0)) = "-0.0000000000000000000000000001") Then Main = (Main + 1)

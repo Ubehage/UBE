@@ -427,8 +427,8 @@ End Function
 '(measured 2026-12-19): a Decimal, whatever the other is (a number of any type, a Date, a Boolean, Empty or text
 'that is a number, each made a Decimal as CDec makes it: a Double by its 15 digits); the digits exact, then
 'rounded (DecimalSum, DecimalProduct, DecimalQuotient). Beyond a Decimal is error 6 (also a Long128 operand that
-'does not fit one), division by 0 or Empty error 11, text that is no number 13. \, Mod and ^ are not built yet:
-'error 13.
+'does not fit one), division by 0 or Empty error 11, text that is no number 13. Other operations are error 13
+'(VariantArithmeticAll works out \, Mod and ^ itself).
 Private Function VariantDecimalArithmetic(ByVal Operation As Long, LeftValue As Variant, RightValue As Variant) As Variant
   Dim A As Long128
   Dim B As Long128
@@ -1567,7 +1567,9 @@ Private Function VariantArithmeticAll(ByVal Operation As Long, LeftValue As Vari
     VariantArithmeticAll = Null
     Exit Function
   End If
-  If ((LeftValue.Kind = 14) Or (RightValue.Kind = 14)) Then
+  'A Decimal: + - * / exact (VariantDecimalArithmetic); \ and Mod (whole numbers) and ^ (a Double) below, as for a
+  'Double (VB6, measured 2026-12-19).
+  If (((LeftValue.Kind = 14) Or (RightValue.Kind = 14)) And ((Operation = 9) Or (Operation = 10) Or (Operation = 11) Or (Operation = 75))) Then
     VariantArithmeticAll = VariantDecimalArithmetic(Operation, LeftValue, RightValue)
     Exit Function
   End If
@@ -2150,7 +2152,8 @@ End Function
 'Fix, Int, Abs, Sgn, Round and Str of a Variant (the compiler calls these instead of Math's and Strings' when
 'the argument is a Variant: modCheck's FloatVersion), as VB6 (measured 2026-12-12): the result keeps the
 'Variant's type (a Byte stays a Byte, a Single a Single, a Date a Date), a Boolean or Empty gives an Integer, a
-'String is read as a Double; Null gives Null (Sgn: error 94); an error value is error 13. They use On Error;
+'String is read as a Double, a Decimal stays one (0.0.273); Null gives Null (Sgn: error 94); an error value is error
+'13. They use On Error;
 'the compiler keeps the program's Err around the call (modEmit's EmitCall).
 
 'Returns Fix of a Variant (VariantMath).
@@ -2202,6 +2205,8 @@ Private Function VariantMath(Value As Variant, ByVal Which As Long, ByVal Decima
   Dim C As Currency
   Dim T As Date
   Dim Wide As Long128
+  Dim Number As Long128
+  Dim Scale As Long
 
   On Error GoTo Failed
   Select Case Value.Kind
@@ -2213,6 +2218,31 @@ Private Function VariantMath(Value As Variant, ByVal Which As Long, ByVal Decima
       If (Which = 3) Then Wide = Abs(Wide)
       If (Which = 4) Then Wide = Round(Wide, Decimals)
       VariantMath = Wide
+    Case 14
+      'A Decimal stays one (VB6, measured 2026-12-19): Fix and Int at scale 0, Abs keeps the scale, Round half to
+      'even to Decimals places when it has more (0 to any number; below 0 error 5).
+      Number = VariantDecimalBits(Value, Scale)
+      Select Case Which
+        Case 1
+          Number = (Number \ DecimalPower(Scale))
+          Scale = 0
+        Case 2
+          If (Number < 0) Then
+            If ((Number Mod DecimalPower(Scale)) <> 0) Then Number = ((Number \ DecimalPower(Scale)) - 1) Else Number = (Number \ DecimalPower(Scale))
+          Else
+            Number = (Number \ DecimalPower(Scale))
+          End If
+          Scale = 0
+        Case 3
+          If (Number < 0) Then Number = -Number
+        Case Else
+          If (Decimals < 0) Then Err.Raise 5
+          If (Decimals < Scale) Then
+            Number = DecimalRound(Number, Scale, Decimals)
+            Scale = Decimals
+          End If
+      End Select
+      VariantMath = VariantDecimal(Number, Scale)
     Case 0, 2, 11, 17, 3, 20
       'Whole numbers: only Abs changes them; Round checks its places.
       W = VariantToWhole(Value)
@@ -2304,6 +2334,8 @@ End Function
 
 'Returns the sign of a Variant: -1, 0 or 1, an Integer (VB6: Sgn; Null is error 94, Empty 0).
 Private Function VariantSgn(Value As Variant) As Integer
+  Dim Scale As Long
+
   On Error GoTo Failed
   Select Case Value.Kind
     Case 1
@@ -2312,6 +2344,8 @@ Private Function VariantSgn(Value As Variant) As Integer
       VariantSgn = Sgn(VariantToWhole(Value))
     Case 128
       VariantSgn = Sgn(VariantLong128Bits(Value))
+    Case 14
+      VariantSgn = Sgn(VariantDecimalBits(Value, Scale))
     Case 4, 5, 7, 8
       VariantSgn = Sgn(VariantToDouble(Value))
     Case 6
