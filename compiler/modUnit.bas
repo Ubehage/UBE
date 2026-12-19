@@ -972,6 +972,12 @@ Public Function RecordHasStrings(Unit As SourceUnit, ByVal TypeNode As Long) As 
   RecordHasStrings = HoldsBelow(Unit, TypeNode, 0, HOLDS_STRINGS)
 End Function
 
+'Tells whether a record holds dynamic arrays: as members, or in records it holds. For a Declare they go as
+'64-bit SAFEARRAYs, locked during the call (modEmit: EmitCall).
+Public Function RecordHasArrays(Unit As SourceUnit, ByVal TypeNode As Long) As Boolean
+  RecordHasArrays = HoldsBelow(Unit, TypeNode, 0, HOLDS_ARRAYS)
+End Function
+
 'Tells whether a record holds objects (references to objects of the program's classes): as members, arrays
 'of them (also dynamic), or in records it holds.
 Public Function RecordHasObjects(Unit As SourceUnit, ByVal TypeNode As Long) As Boolean

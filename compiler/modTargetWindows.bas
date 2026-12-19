@@ -262,7 +262,17 @@ Private Function LibraryIR() As String
   Text = Text & "define internal ptr @ube.library.find(ptr %library, ptr %name) nounwind {" & vbLf & "entry:" & vbLf
   Text = Text & "  %address = call ptr @GetProcAddress(ptr %library, ptr %name)" & vbLf & "  ret ptr %address" & vbLf & "}" & vbLf & vbLf
   Text = Text & "define internal i32 @ube.library.lasterror() nounwind {" & vbLf & "entry:" & vbLf
-  Text = Text & "  %number = call i32 @GetLastError()" & vbLf & "  ret i32 %number" & vbLf & "}" & vbLf
+  Text = Text & "  %number = call i32 @GetLastError()" & vbLf & "  ret i32 %number" & vbLf & "}" & vbLf & vbLf
+  'A SAFEARRAY a DLL put in a record after UBE took a copy of it (modEmit: @ube.array.taken) goes back to
+  'oleaut32's SafeArrayDestroy, found as a Declare's procedure is (nothing when oleaut32 has none).
+  Text = Text & "@ube.library.oleaut32 = private unnamed_addr constant [13 x i16] [i16 111, i16 108, i16 101, i16 97, i16 117, i16 116, i16 51, i16 50, i16 46, i16 100, i16 108, i16 108, i16 0]" & vbLf
+  Text = Text & "@ube.library.destroyname = private unnamed_addr constant [17 x i8] c""SafeArrayDestroy\00""" & vbLf
+  Text = Text & "define internal void @ube.library.destroyarray(ptr %array) nounwind {" & vbLf & "entry:" & vbLf
+  Text = Text & "  %library = call ptr @LoadLibraryW(ptr @ube.library.oleaut32)" & vbLf
+  Text = Text & "  %loaded = icmp ne ptr %library, null" & vbLf & "  br i1 %loaded, label %find, label %done" & vbLf & "find:" & vbLf
+  Text = Text & "  %destroy = call ptr @GetProcAddress(ptr %library, ptr @ube.library.destroyname)" & vbLf
+  Text = Text & "  %found = icmp ne ptr %destroy, null" & vbLf & "  br i1 %found, label %call, label %done" & vbLf & "call:" & vbLf
+  Text = Text & "  %result = call i32 %destroy(ptr %array)" & vbLf & "  br label %done" & vbLf & "done:" & vbLf & "  ret void" & vbLf & "}" & vbLf
   LibraryIR = Text
 End Function
 

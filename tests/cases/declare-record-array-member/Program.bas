@@ -1,6 +1,6 @@
 Option Explicit
 Private Type Listed
-  Items() As Long
+  Items() As String
 End Type
 Private Declare Sub Take Lib "kernel32" (Value As Listed)
 Sub Main()

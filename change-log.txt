@@ -1,5 +1,23 @@
 UBE: list of changes, newest first.
 
+- **0.0.265** (2026-12-19): a record with dynamic arrays in a Declare (refused until now), for arrays of plain
+  elements (numbers, Booleans, Dates, fixed-length data, records without Strings or arrays).
+  - Each array goes as UBE's own 64-bit SAFEARRAY (0.0.264), locked for the call (the owner's choice, 2026-12-19:
+    "Lock during call"): the DLL reads and writes its elements, and oleaut32 refuses to resize or destroy it
+    (DISP_E_ARRAYISLOCKED) instead of crashing on memory it does not own.
+  - When an array's bounds don't fit the SAFEARRAY's 32 bits (UBE's are 64-bit), the statement fails with error 6
+    before the call, which is not made.
+  - After the call, an array the DLL replaced with a SAFEARRAY of its own becomes a copy of it in UBE's memory,
+    with its bounds and elements; the DLL's is given back to oleaut32 (SafeArrayDestroy; on Linux it is left as it
+    is) and the old array freed. Null empties the array. One with another element size is error 13 and the old
+    array stays. A record copied onto another As Any gives the other a copy of the array.
+  - The same in records inside it, in fixed arrays of records, and for a record passed As Any.
+  - Still refused, with a message that names which: dynamic arrays of Strings or of records with Strings or arrays
+    (next), and Variants.
+  - Cases: declare-record-array (was the refusal; through CallWindowProcW with AddressOf, the program's own
+    procedure plays the DLL), declare-record-array-nested, declare-record-array-no-leak (fails without either
+    free, checked with two changed compilers); declare-record-array-member now refuses a String array.
+
 - **0.0.264** (2026-12-19): an array's block is a 64-bit SAFEARRAY (the owner's choice, 2026-12-18), so a DLL
   that reads SAFEARRAYs reads UBE's arrays as they are; nothing changes for programs that don't.
   - The address an array variable holds is the SAFEARRAY's (measured with Windows' oleaut32): the number of

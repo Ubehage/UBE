@@ -360,7 +360,10 @@ Private Function LinuxLibraryIR() As String
   Text = Text & "none:" & vbLf & "  ret ptr null" & vbLf & "}" & vbLf & vbLf
   Text = Text & "define internal i32 @ube.library.lasterror() nounwind {" & vbLf & "entry:" & vbLf
   Text = Text & "  %errno = call ptr @__errno_location()" & vbLf
-  Text = Text & "  %number = load i32, ptr %errno" & vbLf & "  ret i32 %number" & vbLf & "}" & vbLf
+  Text = Text & "  %number = load i32, ptr %errno" & vbLf & "  ret i32 %number" & vbLf & "}" & vbLf & vbLf
+  'A SAFEARRAY a library put in a record after UBE took a copy of it (modEmit: @ube.array.taken): Linux has no
+  'oleaut32 to give it back to, so it is left as it is.
+  Text = Text & "define internal void @ube.library.destroyarray(ptr %array) nounwind {" & vbLf & "entry:" & vbLf & "  ret void" & vbLf & "}" & vbLf
   LinuxLibraryIR = Text
 End Function
 

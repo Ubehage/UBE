@@ -1,8 +1,9 @@
 Attribute VB_Name = "modEmit"
 'Writes a checked unit as LLVM IR text. Portable: the start-up code that ties the program to an
-'operating system comes from the target (modBuild), and so do the three routines a procedure in a DLL
+'operating system comes from the target (modBuild), and so do the routines a procedure in a DLL
 'uses: @ube.library.load(ptr <UTF-16 name>) gives the DLL or null, @ube.library.find(ptr <DLL>, ptr <ASCII
-'name or ordinal>) the procedure's address or null, and i32 @ube.library.lasterror() the system's last error;
+'name or ordinal>) the procedure's address or null, i32 @ube.library.lasterror() the system's last error, and
+'@ube.library.destroyarray(ptr <SAFEARRAY>) gives a DLL's array back (oleaut32; nothing where there is none);
 'and the routines of Peek and Poke: i64 @ube.memory.read<bits>(i64 address, i64 0, ptr ok) and
 '@ube.memory.write<bits>(i64 address, i64 value, ptr ok) for 8, 16, 32 and 64 bits, which store 0 at ok
 'instead of failing when there is no memory at the address, or none that may be written; and for large
@@ -3154,6 +3155,211 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "done:"
   AddLine State, "  ret void"
   AddLine State, "}"
+  EmitDeclareArrayRoutines State
+End Sub
+
+'Writes the routines for the dynamic arrays of a record a DLL gets (Declare; 0.0.265, the owner's choices of
+'2026-12-18 and 2026-12-19): the array goes as UBE's own 64-bit SAFEARRAY (its block's SAFEARRAY part), locked
+'during the call, so oleaut32 refuses to resize or destroy it (DISP_E_ARRAYISLOCKED, measured 2026-12-19) instead
+'of crashing on memory it does not own.
+'- i1 @ube.array.fits(ptr block): whether its bounds fit the SAFEARRAY's 32 bits (each lower and upper bound a
+'  Long, the count at most 2^32 - 1); true for null. UBE's bounds are 64-bit (owner, 2026-12-19); one that does
+'  not fit is error 6 before the call, which is not made.
+'- @ube.array.hold(ptr block) locks it (null: nothing); the record's take routine unlocks it after the call.
+'- i32 @ube.array.taken(ptr place, ptr old, i64 size), after the call, for the array at place, whose block was
+'  old as the call started (locked then): old is unlocked; when the DLL left the place as it was, that is all. A
+'  null it put there frees old (the DLL emptied the array). A SAFEARRAY of its own (one with elements of size
+'  bytes) becomes a copy of UBE's own: a block with its bounds and elements; the DLL's goes back to it
+'  (@ube.library.destroyarray) and old is freed. Another element size is error 13 (Type mismatch) and no
+'  memory error 7: old is put back, the DLL's given back. Returns 0, 13 or 7.
+Private Sub EmitDeclareArrayRoutines(State As EmitState)
+  AddLine State, "define internal i1 @ube.array.fits(ptr %block) nounwind {"
+  AddLine State, "entry:"
+  AddLine State, "  %i = alloca i64"
+  AddLine State, "  %set = icmp ne ptr %block, null"
+  AddLine State, "  br i1 %set, label %start, label %yes"
+  AddLine State, "start:"
+  AddLine State, "  %dims16 = load i16, ptr %block"
+  AddLine State, "  %dims = zext i16 %dims16 to i64"
+  AddLine State, "  store i64 0, ptr %i"
+  AddLine State, "  br label %loop"
+  AddLine State, "loop:"
+  AddLine State, "  %at = load i64, ptr %i"
+  AddLine State, "  %more = icmp slt i64 %at, %dims"
+  AddLine State, "  br i1 %more, label %one, label %yes"
+  AddLine State, "one:"
+  AddLine State, "  %off = mul i64 %at, " & CStr(BLOCK_BOUND_STEP)
+  AddLine State, "  %off2 = add i64 %off, " & CStr(BLOCK_BOUNDS)
+  AddLine State, "  %lowp = getelementptr i8, ptr %block, i64 %off2"
+  AddLine State, "  %low = load i64, ptr %lowp"
+  AddLine State, "  %countp = getelementptr i8, ptr %lowp, i64 8"
+  AddLine State, "  %count = load i64, ptr %countp"
+  AddLine State, "  %lowabove = icmp sge i64 %low, -2147483648"
+  AddLine State, "  %lowbelow = icmp sle i64 %low, 2147483647"
+  AddLine State, "  %countfits = icmp ule i64 %count, 4294967295"
+  AddLine State, "  %past = add i64 %low, %count"
+  AddLine State, "  %upfits = icmp sle i64 %past, 2147483648"
+  AddLine State, "  %fit1 = and i1 %lowabove, %lowbelow"
+  AddLine State, "  %fit2 = and i1 %fit1, %countfits"
+  AddLine State, "  %fit = and i1 %fit2, %upfits"
+  AddLine State, "  %next = add i64 %at, 1"
+  AddLine State, "  store i64 %next, ptr %i"
+  AddLine State, "  br i1 %fit, label %loop, label %no"
+  AddLine State, "yes:"
+  AddLine State, "  ret i1 true"
+  AddLine State, "no:"
+  AddLine State, "  ret i1 false"
+  AddLine State, "}"
+  AddLine State, "define internal void @ube.array.hold(ptr %block) nounwind {"
+  AddLine State, "entry:"
+  AddLine State, "  %set = icmp ne ptr %block, null"
+  AddLine State, "  br i1 %set, label %lock, label %done"
+  AddLine State, "lock:"
+  AddLine State, "  %locksp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_LOCKS)
+  AddLine State, "  %locks = load i32, ptr %locksp"
+  AddLine State, "  %more = add i32 %locks, 1"
+  AddLine State, "  store i32 %more, ptr %locksp"
+  AddLine State, "  br label %done"
+  AddLine State, "done:"
+  AddLine State, "  ret void"
+  AddLine State, "}"
+  AddLine State, "define internal i32 @ube.array.taken(ptr %place, ptr %old, i64 %size) nounwind {"
+  AddLine State, "entry:"
+  AddLine State, "  %i = alloca i64"
+  AddLine State, "  %total = alloca i128"
+  AddLine State, "  %new = load ptr, ptr %place"
+  AddLine State, "  %hasold = icmp ne ptr %old, null"
+  AddLine State, "  br i1 %hasold, label %unlock, label %compare"
+  AddLine State, "unlock:"
+  AddLine State, "  %locksp = getelementptr i8, ptr %old, i64 " & CStr(BLOCK_LOCKS)
+  AddLine State, "  %locks = load i32, ptr %locksp"
+  AddLine State, "  %fewer = sub i32 %locks, 1"
+  AddLine State, "  store i32 %fewer, ptr %locksp"
+  AddLine State, "  br label %compare"
+  AddLine State, "compare:"
+  AddLine State, "  %same = icmp eq ptr %new, %old"
+  AddLine State, "  br i1 %same, label %done, label %changed"
+  AddLine State, "changed:"
+  AddLine State, "  %hasnew = icmp ne ptr %new, null"
+  AddLine State, "  br i1 %hasnew, label %check, label %dropold"
+  AddLine State, "dropold:"
+  AddLine State, "  br i1 %hasold, label %freeold, label %done"
+  AddLine State, "freeold:"
+  AddLine State, "  call void @ube.array.free(ptr %old)"
+  AddLine State, "  br label %done"
+  'The DLL's SAFEARRAY: 1 to 60 dimensions (VB6's most) of elements of the array's size.
+  AddLine State, "check:"
+  AddLine State, "  %dims16 = load i16, ptr %new"
+  AddLine State, "  %dims = zext i16 %dims16 to i64"
+  AddLine State, "  %esizep = getelementptr i8, ptr %new, i64 4"
+  AddLine State, "  %esize32 = load i32, ptr %esizep"
+  AddLine State, "  %esize = zext i32 %esize32 to i64"
+  AddLine State, "  %samesize = icmp eq i64 %esize, %size"
+  AddLine State, "  %somedims = icmp ugt i64 %dims, 0"
+  AddLine State, "  %fewdims = icmp ule i64 %dims, 60"
+  AddLine State, "  %dimsfine = and i1 %somedims, %fewdims"
+  AddLine State, "  %fine = and i1 %samesize, %dimsfine"
+  AddLine State, "  store i64 0, ptr %i"
+  AddLine State, "  store i128 1, ptr %total"
+  AddLine State, "  br i1 %fine, label %countloop, label %mismatch"
+  AddLine State, "countloop:"
+  AddLine State, "  %ni = load i64, ptr %i"
+  AddLine State, "  %nmore = icmp slt i64 %ni, %dims"
+  AddLine State, "  br i1 %nmore, label %countone, label %make"
+  AddLine State, "countone:"
+  AddLine State, "  %noff = mul i64 %ni, 8"
+  AddLine State, "  %noff2 = add i64 %noff, " & CStr(BLOCK_SAFE_BOUNDS)
+  AddLine State, "  %ncountp = getelementptr i8, ptr %new, i64 %noff2"
+  AddLine State, "  %ncount32 = load i32, ptr %ncountp"
+  AddLine State, "  %ncount = zext i32 %ncount32 to i128"
+  AddLine State, "  %nt = load i128, ptr %total"
+  AddLine State, "  %nprod = mul i128 %nt, %ncount"
+  AddLine State, "  store i128 %nprod, ptr %total"
+  AddLine State, "  %nnext = add i64 %ni, 1"
+  AddLine State, "  store i64 %nnext, ptr %i"
+  AddLine State, "  %nbig = icmp ugt i128 %nprod, 281474976710656"
+  AddLine State, "  br i1 %nbig, label %nomemory, label %countloop"
+  AddLine State, "make:"
+  AddLine State, "  %t = load i128, ptr %total"
+  AddLine State, "  %sizew = zext i64 %size to i128"
+  AddLine State, "  %bytesw = mul i128 %t, %sizew"
+  AddLine State, "  %toobig = icmp ugt i128 %bytesw, 281474976710656"
+  AddLine State, "  br i1 %toobig, label %nomemory, label %allocate"
+  AddLine State, "allocate:"
+  AddLine State, "  %t64 = trunc i128 %t to i64"
+  AddLine State, "  %bytes = trunc i128 %bytesw to i64"
+  AddLine State, "  %leaddims = mul i64 %dims, " & CStr(BLOCK_BOUND_SIZE)
+  AddLine State, "  %lead = add i64 %leaddims, " & CStr(BLOCK_LEAD_FIXED)
+  AddLine State, "  %safedims = mul i64 %dims, 8"
+  AddLine State, "  %safe = add i64 %safedims, " & CStr(BLOCK_SAFE_BOUNDS)
+  AddLine State, "  %head0 = add i64 %lead, %safe"
+  AddLine State, "  %head15 = add i64 %head0, 15"
+  AddLine State, "  %head = and i64 %head15, -16"
+  AddLine State, "  %all = add i64 %head, %bytes"
+  AddLine State, "  %start = call ptr @ube.heap.allocate(i64 %all)"
+  AddLine State, "  %got = icmp ne ptr %start, null"
+  AddLine State, "  br i1 %got, label %fill, label %nomemory"
+  AddLine State, "fill:"
+  AddLine State, "  %block = getelementptr i8, ptr %start, i64 %lead"
+  AddLine State, "  store i16 %dims16, ptr %block"
+  AddLine State, "  %safesizep = getelementptr i8, ptr %block, i64 4"
+  AddLine State, "  store i32 %esize32, ptr %safesizep"
+  AddLine State, "  %totalp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_TOTAL)
+  AddLine State, "  store i64 %t64, ptr %totalp"
+  AddLine State, "  %sizep = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_SIZE)
+  AddLine State, "  store i64 %size, ptr %sizep"
+  AddLine State, "  %leadp = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_LEAD)
+  AddLine State, "  store i64 %lead, ptr %leadp"
+  AddLine State, "  %data = getelementptr i8, ptr %start, i64 %head"
+  AddLine State, "  %datap = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_DATA)
+  AddLine State, "  store ptr %data, ptr %datap"
+  'Its bounds, the SAFEARRAY's as they are, and UBE's 64-bit ones from them (the first dimension's last there).
+  AddLine State, "  %newsafe = getelementptr i8, ptr %new, i64 " & CStr(BLOCK_SAFE_BOUNDS)
+  AddLine State, "  %blocksafe = getelementptr i8, ptr %block, i64 " & CStr(BLOCK_SAFE_BOUNDS)
+  AddLine State, "  call void @llvm.memmove.p0.p0.i64(ptr %blocksafe, ptr %newsafe, i64 %safedims, i1 false)"
+  AddLine State, "  store i64 0, ptr %i"
+  AddLine State, "  br label %fillloop"
+  AddLine State, "fillloop:"
+  AddLine State, "  %fi = load i64, ptr %i"
+  AddLine State, "  %fmore = icmp slt i64 %fi, %dims"
+  AddLine State, "  br i1 %fmore, label %fillone, label %copy"
+  AddLine State, "fillone:"
+  AddLine State, "  %frev = sub i64 %dims, %fi"
+  AddLine State, "  %frev1 = sub i64 %frev, 1"
+  AddLine State, "  %fsoff = mul i64 %frev1, 8"
+  AddLine State, "  %fsp = getelementptr i8, ptr %newsafe, i64 %fsoff"
+  AddLine State, "  %fcount32 = load i32, ptr %fsp"
+  AddLine State, "  %fcount = zext i32 %fcount32 to i64"
+  AddLine State, "  %fslp = getelementptr i8, ptr %fsp, i64 4"
+  AddLine State, "  %flow32 = load i32, ptr %fslp"
+  AddLine State, "  %flow = sext i32 %flow32 to i64"
+  AddLine State, "  %foff = mul i64 %fi, " & CStr(BLOCK_BOUND_STEP)
+  AddLine State, "  %foff2 = add i64 %foff, " & CStr(BLOCK_BOUNDS)
+  AddLine State, "  %fbp = getelementptr i8, ptr %block, i64 %foff2"
+  AddLine State, "  store i64 %flow, ptr %fbp"
+  AddLine State, "  %fcp = getelementptr i8, ptr %fbp, i64 8"
+  AddLine State, "  store i64 %fcount, ptr %fcp"
+  AddLine State, "  %fnext = add i64 %fi, 1"
+  AddLine State, "  store i64 %fnext, ptr %i"
+  AddLine State, "  br label %fillloop"
+  AddLine State, "copy:"
+  AddLine State, "  %newdatap = getelementptr i8, ptr %new, i64 " & CStr(BLOCK_DATA)
+  AddLine State, "  %newdata = load ptr, ptr %newdatap"
+  AddLine State, "  call void @llvm.memmove.p0.p0.i64(ptr %data, ptr %newdata, i64 %bytes, i1 false)"
+  AddLine State, "  call void @ube.library.destroyarray(ptr %new)"
+  AddLine State, "  store ptr %block, ptr %place"
+  AddLine State, "  br label %dropold"
+  AddLine State, "mismatch:"
+  AddLine State, "  call void @ube.library.destroyarray(ptr %new)"
+  AddLine State, "  store ptr %old, ptr %place"
+  AddLine State, "  ret i32 13"
+  AddLine State, "nomemory:"
+  AddLine State, "  call void @ube.library.destroyarray(ptr %new)"
+  AddLine State, "  store ptr %old, ptr %place"
+  AddLine State, "  ret i32 7"
+  AddLine State, "done:"
+  AddLine State, "  ret i32 0"
+  AddLine State, "}"
 End Sub
 
 'Writes one procedure. Every variable, also one declared inside a block, lives for the whole call and starts
@@ -4282,7 +4488,11 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   Dim Position As Long
   Dim Taken As Long
   Dim Bytes As Long
+  Dim Fits As String
+  Dim FitsValue As String
+  Dim Locks As String
 
+  FitsValue = "true"
   If (Unit.Nodes(CallNode).Holder <> 0) Then
     'A procedure of the object a variable holds (X.Run): that object, loaded after the stack check (EmitHeldObject).
     Held = NewTemp(State)
@@ -4365,6 +4575,13 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
       AddFrame State, Bytes
       AddLine State, "  call void @llvm.memmove.p0.p0.i64(ptr " & Old & ".rec, " & State.Values(Argument) & ", i64 " & CStr(Bytes) & ", i1 false)"
       Takes = Takes & vbLf & "  notail call void " & RecordRoutine(Unit, State, Taken, "take") & "(ptr %ctx, " & State.Values(Argument) & ", ptr " & Old & ".rec)"
+      If RecordHasArrays(Unit, Taken) Then
+        'Its dynamic arrays: their bounds checked, then locked, after the stack check (below).
+        Fits = Fits & vbLf & "  " & Old & ".fits = notail call i1 " & RecordRoutine(Unit, State, Taken, "fits") & "(" & State.Values(Argument) & ")" & vbLf & _
+          "  " & Old & ".fine = and i1 " & FitsValue & ", " & Old & ".fits"
+        FitsValue = Old & ".fine"
+        Locks = Locks & vbLf & "  notail call void " & RecordRoutine(Unit, State, Taken, "lock") & "(" & State.Values(Argument) & ")"
+      End If
     End If
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
@@ -4376,6 +4593,15 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
     EmitStackCheck Unit, State, Procedure, Name, Prefix, 0
   End If
   If (Len(Held) > 0) Then EmitHeldObject Unit, State, Unit.Nodes(CallNode).Holder, Unit.Nodes(CallNode).Offset, (Unit.Nodes(CallNode).HeldInVariant <> 0), Held, Prefix
+  If (Len(Fits) > 0) Then
+    'The dynamic arrays of the records a Declare gets go as SAFEARRAYs: when one's bounds do not fit its 32 bits
+    '(UBE's are 64-bit; owner, 2026-12-19), the call is not made: error 6 (Overflow), nothing locked yet. Else
+    'each is locked during the call (the owner's choice, 2026-12-19), unlocked by the take routines after it.
+    AddLines State, Fits
+    AddLine State, "  br i1 " & FitsValue & ", label %" & Mid$(Name, 2) & ".fit, label %" & Prefix & ".overflow"
+    AddLine State, Mid$(Name, 2) & ".fit:"
+    AddLines State, Locks
+  End If
   Returns = ReturnType(Unit, Procedure)
   CallLine = State.Count
   If (Returns = "void") Then
@@ -4454,6 +4680,18 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
   End If
   EmitRaisedCheck State, Name, Prefix, Callees
 End Function
+
+'Writes lines (Text: each one after a vbLf) one by one.
+Private Sub AddLines(State As EmitState, ByVal Text As String)
+  Dim Position As Long
+
+  Do While (Len(Text) > 0)
+    Position = InStr(2, Text, vbLf)
+    If (Position = 0) Then Position = (Len(Text) + 1)
+    AddLine State, Mid$(Text, 2, (Position - 2))
+    Text = Mid$(Text, Position)
+  Loop
+End Sub
 
 'Writes a call (Line) of the library after a call, while the raising flag (at FlagPlace) is kept aside
 '(EmitCall): what the call raises joins the kept flag (KeptValue: the IR value that holds it, replaced by the new
@@ -4648,9 +4886,10 @@ Private Function IsDeclareStringByRef(Unit As SourceUnit, ByVal Argument As Long
   IsDeclareStringByRef = (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY)
 End Function
 
-'Tells whether an argument (its NODE_ARGUMENT) is a record with Strings for a Declare (its parameter, or the one an
-'As Any argument gets): its Strings go as the addresses of their UTF-16 text, and its take routine takes back the
-'text the DLL pointed one at (EmitCall; the owner's choice, 2026-12-18). Not a Variant (As Any: its bytes).
+'Tells whether an argument (its NODE_ARGUMENT) is a record with Strings or dynamic arrays for a Declare (its
+'parameter, or the one an As Any argument gets): its Strings go as the addresses of their UTF-16 text, and its take
+'routine takes back the text the DLL pointed one at (EmitCall; the owner's choice, 2026-12-18); its arrays are
+'locked during the call, then unlocked or taken over (0.0.265). Not a Variant (As Any: its bytes).
 Private Function IsDeclareRecordTake(Unit As SourceUnit, ByVal Argument As Long) As Boolean
   Dim Parameter As Long
   Dim Procedure As Long
@@ -4660,7 +4899,7 @@ Private Function IsDeclareRecordTake(Unit As SourceUnit, ByVal Argument As Long)
   If (Parameter = 0) Then Exit Function
   If (Unit.Nodes(Parameter).Flags <> TYPE_RECORD) Then Exit Function
   If IsVariantRecord(Unit, Unit.Nodes(Parameter).Record) Then Exit Function
-  If Not RecordHasStrings(Unit, Unit.Nodes(Parameter).Record) Then Exit Function
+  If Not (RecordHasStrings(Unit, Unit.Nodes(Parameter).Record) Or RecordHasArrays(Unit, Unit.Nodes(Parameter).Record)) Then Exit Function
   Procedure = Unit.Nodes(Parameter).Parent
   If (Procedure = 0) Then Exit Function
   If (Unit.Nodes(Procedure).LastChild = 0) Then Exit Function
@@ -6088,7 +6327,8 @@ Private Sub EmitLoopEnd(State As EmitState, ByVal Name As String, ByVal Count As
   AddLine State, Label & ".done:"
 End Sub
 
-'Returns the IR name of a routine of a record that holds Strings (TypeNode; Which: "free", "copy" or "take")
+'Returns the IR name of a routine of a record that holds Strings or arrays (TypeNode; Which: "free", "copy",
+'"take", "fits" or "lock"; the last three for a Declare, EmitCall)
 'and notes the Type, so its routines are written after the module's procedures (EmitRecordRoutines). They call
 'the library's StringCopy and StringFree, and take its StringTakeUnits: noted now (ReferStringRoutines, Refer),
 'while called procedures are still being written.
@@ -6097,10 +6337,10 @@ Private Function RecordRoutine(Unit As SourceUnit, State As EmitState, ByVal Typ
     State.RecordTypes = State.RecordTypes & CStr(TypeNode) & " "
     ReferStringRoutines Unit, State
   End If
-  If (Which = "take") Then
+  If ((Which = "take") Or (Which = "fits") Or (Which = "lock")) Then
     If (InStr(State.TakeTypes, " " & CStr(TypeNode) & " ") = 0) Then
       State.TakeTypes = State.TakeTypes & CStr(TypeNode) & " "
-      Refer Unit, State, FindLibraryProcedure(Unit, "strings", "stringtakeunits")
+      If RecordHasStrings(Unit, TypeNode) Then Refer Unit, State, FindLibraryProcedure(Unit, "strings", "stringtakeunits")
     End If
   End If
   RecordRoutine = "@m" & CStr(Unit.Index) & ".r" & CStr(TypeNode) & "." & Which
@@ -6157,11 +6397,29 @@ Private Sub EmitRecordRoutines(Unit As SourceUnit, State As EmitState)
       AddLine State, "  %flag0 = load i8, ptr %flagp"
       AddLine State, "  store i8 %flag0, ptr %kept"
       AddLine State, "  store i8 0, ptr %flagp"
-      EmitRecordTakeWalk Unit, State, TypeNode, "%r", "%o"
+      EmitRecordTakeWalk Unit, State, TypeNode, "%r", "%o", "take"
       AddLine State, "  %keptend = load i8, ptr %kept"
       AddLine State, "  store i8 %keptend, ptr %flagp"
       AddLine State, "  ret void"
       AddLine State, "}"
+      If RecordHasArrays(Unit, TypeNode) Then
+        'Before the call: whether every dynamic array's bounds fit a SAFEARRAY (fits), then each one locked (lock).
+        AddLine State, ""
+        AddLine State, "define internal i1 " & Name & ".fits(ptr %r) {"
+        AddLine State, "entry:"
+        AddLine State, "  %ok = alloca i1"
+        AddLine State, "  store i1 true, ptr %ok"
+        EmitRecordTakeWalk Unit, State, TypeNode, "%r", "", "fits"
+        AddLine State, "  %okend = load i1, ptr %ok"
+        AddLine State, "  ret i1 %okend"
+        AddLine State, "}"
+        AddLine State, ""
+        AddLine State, "define internal void " & Name & ".lock(ptr %r) {"
+        AddLine State, "entry:"
+        EmitRecordTakeWalk Unit, State, TypeNode, "%r", "", "lock"
+        AddLine State, "  ret void"
+        AddLine State, "}"
+      End If
     End If
   Loop
 End Sub
@@ -6170,9 +6428,12 @@ End Sub
 'before the call), the library's StringTakeUnits for every String of the record (TypeNode) at Base, with what it
 'held at OldBase: its String members, the elements of its String arrays, and those of the records and arrays of
 'records it holds. A String the DLL pointed at new text gets a copy of it, its old one freed (the owner's choice,
-'2026-12-18). A failed copy (error 7) leaves that String as it was and raises; the others are still taken. The
-'checks refuse dynamic arrays and Variants in such a record (DeclareRecordGap), and objects.
-Private Sub EmitRecordTakeWalk(Unit As SourceUnit, State As EmitState, ByVal TypeNode As Long, ByVal Base As String, ByVal OldBase As String)
+'2026-12-18). A failed copy (error 7) leaves that String as it was and raises; the others are still taken. Its
+'dynamic arrays (of plain elements; 0.0.265) are unlocked or taken over (@ube.array.taken); one's error 13 or 7
+'raises too. Mode "fits" (in the record's fits routine, no OldBase) instead ands whether each dynamic array's
+'bounds fit a SAFEARRAY into %ok, and "lock" locks each one. The checks refuse dynamic arrays of Strings or of
+'records that hold them, Variants (DeclareRecordGap) and objects in such a record.
+Private Sub EmitRecordTakeWalk(Unit As SourceUnit, State As EmitState, ByVal TypeNode As Long, ByVal Base As String, ByVal OldBase As String, ByVal Mode As String)
   Dim Member As Long
   Dim Place As String
   Dim OldPlace As String
@@ -6186,30 +6447,39 @@ Private Sub EmitRecordTakeWalk(Unit As SourceUnit, State As EmitState, ByVal Typ
     Holds = False
     If (Unit.Nodes(Member).Kind = NODE_DIM) Then
       If (Unit.Nodes(Member).Bounds = DYNAMIC_BOUNDS) Then
-        'Refused by the checks.
-      ElseIf (Unit.Nodes(Member).Flags = TYPE_STRING) Then
         Holds = True
+      ElseIf (Unit.Nodes(Member).Flags = TYPE_STRING) Then
+        Holds = (Mode = "take")
         Stride = 8
       ElseIf (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
-        Holds = RecordHasStrings(Unit, Unit.Nodes(Member).Record)
+        Holds = RecordHasArrays(Unit, Unit.Nodes(Member).Record)
+        If (Mode = "take") Then Holds = (Holds Or RecordHasStrings(Unit, Unit.Nodes(Member).Record))
         Stride = Unit.Nodes(Unit.Nodes(Member).Record).Size
       End If
     End If
     If Holds Then
       Place = NewTemp(State)
       AddLine State, "  " & Place & " = getelementptr i8, ptr " & Base & ", i64 " & CStr(Unit.Nodes(Member).Offset)
-      AddLine State, "  " & Place & ".o = getelementptr i8, ptr " & OldBase & ", i64 " & CStr(Unit.Nodes(Member).Offset)
-      OldPlace = Place & ".o"
-      If (Unit.Nodes(Member).Bounds <> 0) Then
+      If (Len(OldBase) > 0) Then
+        AddLine State, "  " & Place & ".o = getelementptr i8, ptr " & OldBase & ", i64 " & CStr(Unit.Nodes(Member).Offset)
+        OldPlace = Place & ".o"
+      Else
+        OldPlace = ""
+      End If
+      If ((Unit.Nodes(Member).Bounds <> 0) And (Unit.Nodes(Member).Bounds <> DYNAMIC_BOUNDS)) Then
         Loop1 = EmitLoopStart(State)
         Element = NewTemp(State)
         AddLine State, "  " & Element & ".at = mul i64 " & Loop1 & ".i, " & CStr(Stride)
         AddLine State, "  " & Element & " = getelementptr i8, ptr " & Place & ", i64 " & Element & ".at"
-        AddLine State, "  " & Element & ".o = getelementptr i8, ptr " & OldPlace & ", i64 " & Element & ".at"
-        EmitTakeOne Unit, State, Member, Element, Element & ".o"
+        If (Len(OldPlace) > 0) Then
+          AddLine State, "  " & Element & ".o = getelementptr i8, ptr " & OldPlace & ", i64 " & Element & ".at"
+          EmitTakeOne Unit, State, Member, Element, Element & ".o", Mode
+        Else
+          EmitTakeOne Unit, State, Member, Element, "", Mode
+        End If
         EmitLoopEnd State, Loop1, CStr(Unit.Nodes(Member).Size \ Stride)
       Else
-        EmitTakeOne Unit, State, Member, Place, OldPlace
+        EmitTakeOne Unit, State, Member, Place, OldPlace, Mode
       End If
     End If
     Member = Unit.Nodes(Member).NextSibling
@@ -6217,12 +6487,41 @@ Private Sub EmitRecordTakeWalk(Unit As SourceUnit, State As EmitState, ByVal Typ
 End Sub
 
 'Writes the take of one String (Member a String: StringTakeUnits with the String at Place and what OldPlace
-'held) or of one record (Member a record: its walk) for EmitRecordTakeWalk.
-Private Sub EmitTakeOne(Unit As SourceUnit, State As EmitState, ByVal Member As Long, ByVal Place As String, ByVal OldPlace As String)
+'held), of one dynamic array (Member one: by Mode, EmitRecordTakeWalk) or of one record (Member a record: its
+'walk) for EmitRecordTakeWalk.
+Private Sub EmitTakeOne(Unit As SourceUnit, State As EmitState, ByVal Member As Long, ByVal Place As String, ByVal OldPlace As String, ByVal Mode As String)
   Dim Name As String
 
+  If (Unit.Nodes(Member).Bounds = DYNAMIC_BOUNDS) Then
+    Name = NewTemp(State)
+    AddLine State, "  " & Name & ".block = load ptr, ptr " & Place
+    If (Mode = "fits") Then
+      AddLine State, "  " & Name & ".fits = call i1 @ube.array.fits(ptr " & Name & ".block)"
+      AddLine State, "  " & Name & ".ok = load i1, ptr %ok"
+      AddLine State, "  " & Name & ".both = and i1 " & Name & ".ok, " & Name & ".fits"
+      AddLine State, "  store i1 " & Name & ".both, ptr %ok"
+    ElseIf (Mode = "lock") Then
+      AddLine State, "  call void @ube.array.hold(ptr " & Name & ".block)"
+    Else
+      'The block the call started with (in the copy), unlocked or replaced; an error joins %kept.
+      AddLine State, "  " & Name & ".old = load ptr, ptr " & OldPlace
+      AddLine State, "  " & Name & ".result = call i32 @ube.array.taken(ptr " & Place & ", ptr " & Name & ".old, i64 " & CStr(ElementBytes(Unit, Member)) & ")"
+      AddLine State, "  " & Name & ".failed = icmp ne i32 " & Name & ".result, 0"
+      AddLine State, "  br i1 " & Name & ".failed, label %" & Mid$(Name, 2) & ".fail, label %" & Mid$(Name, 2) & ".next"
+      AddLine State, Mid$(Name, 2) & ".fail:"
+      If State.RecordsErrors Then
+        AddLine State, "  call void @ube.seterror.record(ptr %ctx, i32 " & Name & ".result)"
+      Else
+        AddLine State, "  call void @ube.seterror(ptr %ctx, i32 " & Name & ".result)"
+      End If
+      AddLine State, "  store i8 1, ptr %kept"
+      AddLine State, "  br label %" & Mid$(Name, 2) & ".next"
+      AddLine State, Mid$(Name, 2) & ".next:"
+    End If
+    Exit Sub
+  End If
   If (Unit.Nodes(Member).Flags = TYPE_RECORD) Then
-    EmitRecordTakeWalk Unit, State, Unit.Nodes(Member).Record, Place, OldPlace
+    EmitRecordTakeWalk Unit, State, Unit.Nodes(Member).Record, Place, OldPlace, Mode
     Exit Sub
   End If
   Name = NewTemp(State)
