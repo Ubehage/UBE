@@ -1,6 +1,8 @@
 Attribute VB_Name = "Strings"
 'VB6's strings (VBA.Strings), as UBE library code. A String is the address of its characters (UTF-16, with a
-'0 after the last), or 0 for the empty string; the LongLong just before the characters is their number. The
+'0 after the last), or 0 for the empty string. The 16 bytes before the characters are their header, laid out so
+'that a DLL can read every String as a BSTR (0.0.267): the LongLong at -16 is their number, the Long at -4 the
+'number of their bytes (&HFFFFFFFF for a String too long for a BSTR, which counts bytes in 32 bits). The
 'compiler calls the Private procedures here for every String: a value stored is a new copy (StringCopy), a
 'value replaced or a procedure's local String at its end is freed (StringFree). Memory is asked for, given
 'back, copied and compared through the module Platform (std-lib\win-lib on Windows), so nothing here is tied
@@ -19,7 +21,7 @@ End Type
 'Blocks of short Strings given back, kept to be used again (a block from the system costs more than the work
 'of most String routines): for each length below REUSE_LENGTHS up to REUSE_DEPTH blocks, FreeBlocks(Length *
 'REUSE_DEPTH + n) for n below FreeCounts(Length). A block is never smaller than its length says (a String is
-'only ever shortened in place), so it serves that length again. At most about 150 KB is kept. Each thread keeps its
+'only ever shortened in place), so it serves that length again. At most about 166 KB is kept. Each thread keeps its
 'own (PerThread, T43), so no lock is needed; ThreadEnded gives them back as a thread ends.
 Private Const REUSE_LENGTHS As Long = 64
 Private Const REUSE_DEPTH As Long = 32
@@ -52,12 +54,12 @@ Private Function StringCopy(ByVal Text As LongPtr) As LongPtr
   Dim Block As LongPtr
 
   If (Text = 0) Then Exit Function
-  Length = PeekLongLong(Text - 8)
+  Length = PeekLongLong(Text - 16)
   Block = StringBlock(Length)
   If (Block = 0) Then Err.Raise 7
-  PokeLongLong Block, Length
-  Call PlatformCopy((Block + 8), Text, ((Length * 2) + 2))
-  StringCopy = (Block + 8)
+  StringHeader Block, Length
+  Call PlatformCopy((Block + 16), Text, ((Length * 2) + 2))
+  StringCopy = (Block + 16)
 End Function
 
 'Gives back the memory of a String made by StringCopy or StringMake (0 is nothing to free): one below
@@ -68,11 +70,11 @@ Private Sub StringFree(ByVal Text As LongPtr)
   Dim Place As Long
 
   If (Text = 0) Then Exit Sub
-  Length = PeekLongLong(Text - 8)
+  Length = PeekLongLong(Text - 16)
   If (Length < REUSE_LENGTHS) Then
     Count = FreeCounts(Length)
     If (Count < REUSE_DEPTH) Then
-      FreeBlocks(((Length * REUSE_DEPTH) + Count)) = (Text - 8)
+      FreeBlocks(((Length * REUSE_DEPTH) + Count)) = (Text - 16)
       FreeCounts(Length) = (Count + 1)
       Exit Sub
     End If
@@ -80,12 +82,12 @@ Private Sub StringFree(ByVal Text As LongPtr)
     Place = (Length \ STEP_CHARACTERS)
     Count = StepCounts(Place)
     If (Count < STEP_DEPTH) Then
-      StepBlocks(((Place * STEP_DEPTH) + Count)) = (Text - 8)
+      StepBlocks(((Place * STEP_DEPTH) + Count)) = (Text - 16)
       StepCounts(Place) = (Count + 1)
       Exit Sub
     End If
   End If
-  Call PlatformFree(Text - 8)
+  Call PlatformFree(Text - 16)
 End Sub
 
 'Gives the blocks this thread keeps (FreeBlocks, StepBlocks) back to the system as the thread ends (T43: the
@@ -109,7 +111,7 @@ Private Sub ThreadEnded()
   Next Place
 End Sub
 
-'Returns a block for a String of Length characters (with its length in front and the 0 after them): one kept
+'Returns a block for a String of Length characters (with its header in front and the 0 after them): one kept
 'by StringFree, else a new one from the system; 0 when there is no memory for it.
 Private Function StringBlock(ByVal Length As LongLong) As LongPtr
   Dim Count As Long
@@ -126,7 +128,7 @@ Private Function StringBlock(ByVal Length As LongLong) As LongPtr
     StringBlock = StepBlock(Length \ STEP_CHARACTERS)
     Exit Function
   End If
-  StringBlock = PlatformAllocate(((Length * 2) + 10))
+  StringBlock = PlatformAllocate(((Length * 2) + 18))
 End Function
 
 'Returns a block for a String of a step (StringBlock): one kept by StringFree, else a new one from the system
@@ -141,13 +143,13 @@ Private Function StepBlock(ByVal Place As Long) As LongPtr
     StepBlock = StepBlocks(((Place * STEP_DEPTH) + Count))
     Exit Function
   End If
-  StepBlock = PlatformAllocate((((((Place + 1) * STEP_CHARACTERS) - 1) * 2) + 10))
+  StepBlock = PlatformAllocate((((((Place + 1) * STEP_CHARACTERS) - 1) * 2) + 18))
 End Function
 
 'Returns the number of characters of a String (VB6: Len).
 Private Function StringLength(ByVal Text As LongPtr) As LongLong
   If (Text = 0) Then Exit Function
-  StringLength = PeekLongLong(Text - 8)
+  StringLength = PeekLongLong(Text - 16)
 End Function
 
 'Returns a new String of Length characters (not 0), still to be filled in (its 0 at the end is written), or
@@ -160,10 +162,27 @@ Private Function StringMake(ByVal Length As LongLong) As LongPtr
   If (Length > 4611686018427387000) Then Exit Function
   Block = StringBlock(Length)
   If (Block = 0) Then Exit Function
-  PokeLongLong Block, Length
-  PokeInteger (Block + 8 + (Length * 2)), 0
-  StringMake = (Block + 8)
+  StringHeader Block, Length
+  PokeInteger (Block + 16 + (Length * 2)), 0
+  StringMake = (Block + 16)
 End Function
+
+'Writes the header of a String of Length characters into the 16 bytes at Block: the length, 0, and the number
+'of bytes as a BSTR has it (&HFFFFFFFF when they do not fit 32 bits).
+Private Sub StringHeader(ByVal Block As LongPtr, ByVal Length As LongLong)
+  Dim Bytes As LongLong
+
+  PokeLongLong Block, Length
+  PokeLong (Block + 8), 0
+  Bytes = (Length * 2)
+  If (Bytes > 4294967294) Then
+    PokeLong (Block + 12), -1
+  ElseIf (Bytes > 2147483647) Then
+    PokeLong (Block + 12), (Bytes - 4294967296)
+  Else
+    PokeLong (Block + 12), Bytes
+  End If
+End Sub
 
 'Returns a new String with a copy of the UTF-16 text at Address, up to its first 0: the value of a Declare that
 'gives a String (the owner's choice, 2026-12-18; VB6 takes an ANSI BSTR). 0, or a 0 first, gives "". The memory
@@ -1746,14 +1765,16 @@ Private Function StringJoinArray(ByVal Place As LongPtr, ByVal Separator As Long
 End Function
 
 'Returns the elements of a String array joined with a space between every two (VB6: Join without its
-'separator). The space is a String of this routine's own: its length, then the character and the 0 after it.
+'separator). The space is a String of this routine's own: its header (StringHeader: the length 1 and, in
+'the high half of the next LongLong, its 2 bytes), then the character and the 0 after it.
 Private Function StringJoinSpaced(ByVal Place As LongPtr) As LongPtr
-  Dim Spaces(0 To 1) As LongLong
+  Dim Spaces(0 To 2) As LongLong
   Dim Fault As Long
 
   Spaces(0) = 1
-  Spaces(1) = 32
-  StringJoinSpaced = StringJoinElements(Place, VarPtr(Spaces(1)), Fault)
+  Spaces(1) = 8589934592
+  Spaces(2) = 32
+  StringJoinSpaced = StringJoinElements(Place, VarPtr(Spaces(2)), Fault)
   If (Fault <> 0) Then Err.Raise Fault
 End Function
 
@@ -3558,7 +3579,7 @@ End Function
 'Reads the first Count characters of the String Clean (made for more) as a String stored in a Double
 '(StringReadFloat): its length becomes Count, with the 0 after them. Returns the value, or sets Fault.
 Private Function StringValRead(ByVal Clean As LongPtr, ByVal Count As LongLong, ByRef Fault As Long) As Double
-  PokeLongLong (Clean - 8), Count
+  StringHeader (Clean - 16), Count
   PokeInteger (Clean + (Count * 2)), 0
   StringValRead = StringReadFloat(Clean, 53, -1074, 1023, Fault)
 End Function

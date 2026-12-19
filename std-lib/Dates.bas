@@ -662,7 +662,7 @@ Private Function DateRead(ByVal Text As LongPtr, ByRef Value As Double) As Boole
   Dim Fraction As Double
 
   If (Text = 0) Then Exit Function
-  Length = PeekLongLong(Text - 8)
+  Length = PeekLongLong(Text - 16)
   'Spaces at the end are left out; Position walks the text (0 is the first character).
   Do While (Length > 0)
     If (DateCode(Text, (Length - 1), Length) <> 32) Then Exit Do

@@ -1,5 +1,14 @@
 UBE: list of changes, newest first.
 
+- **0.0.267** (2026-12-19): a String's header is now 16 bytes and has a BSTR's length too, so a DLL can read
+  every UBE String as a BSTR (the owner's choice: "UBE's heap, BSTR layout"; "Keep 64-bit, both lengths").
+  - The characters' number stays a LongLong 16 bytes before them; the 4 bytes just before them hold the number of
+    their bytes, as a BSTR has it, or &HFFFFFFFF for a String of more than 2147483647 characters, too long for a
+    BSTR. Every String has it: made by the library, the compiler's constants, True and False, a class's name and
+    the program's name. Nothing else changes for programs.
+  - Cases: string-bstr-header (oleaut32's SysStringLen and SysStringByteLen on every kind of String; 0.0.266
+    crashed in it), string-bstr-header-long (2147483647 characters, then one more).
+
 - **0.0.266** (2026-12-19): a record's dynamic arrays of Strings, and of records with Strings or arrays, in a
   Declare (refused until now). Only Variants in such a record are still refused (next).
   - Each array goes as a locked SAFEARRAY (0.0.265) whose String elements are the addresses of their UTF-16 text,

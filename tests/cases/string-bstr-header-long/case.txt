@@ -1,0 +1,6 @@
+# The longest String a BSTR can hold (2147483647 characters) has its byte count in the header; one character more
+# is too long for a BSTR, and its header says so with &HFFFFFFFF (0.0.267). Two 4 GB Strings, one after the other.
+compiler-exit = 0
+program-exit = 0
+program-output = output.txt
+linux = skip oleaut32 is Windows'

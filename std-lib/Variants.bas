@@ -1281,7 +1281,7 @@ Private Function VariantArithmetic(ByVal Operation As Long, LeftValue As Variant
   ElseIf (LeftKind = 8) Then
     If (Operation = 54) Then
       Text = PeekLongLong(VarPtr(LeftValue) + 16)
-      If (Text <> 0) Then L = PeekLongLong(Text - 8)
+      If (Text <> 0) Then L = PeekLongLong(Text - 16)
       VariantArithmetic = L
       Exit Function
     End If

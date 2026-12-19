@@ -849,22 +849,29 @@ Private Sub EmitStringConstants(Unit As SourceUnit, State As EmitState)
         Parts(Index) = "i16 " & CStr(Units(Index))
       Next Index
       Parts(Count) = "i16 0"
-      AddLine State, StringConstantName(Unit, Constant) & " = private unnamed_addr constant <{ i64, [" & CStr(Count + 1) & " x i16] }> <{ i64 " & _
-        CStr(Count) & ", [" & CStr(Count + 1) & " x i16] [" & Join(Parts, ", ") & "] }>, align 8"
+      AddLine State, StringConstantIR(StringConstantName(Unit, Constant), Count, Join(Parts, ", "))
     End If
   Next Node
   State.StringsUpTo = Unit.NodeCount
   If (HasConcat And Not State.BooleanTexts) Then
     State.BooleanTexts = True
     'What & writes for a Boolean (BooleanStringName).
-    AddLine State, BooleanStringName(Unit, True) & " = private unnamed_addr constant <{ i64, [5 x i16] }> <{ i64 4, [5 x i16] [i16 84, i16 114, i16 117, i16 101, i16 0] }>, align 8"
-    AddLine State, BooleanStringName(Unit, False) & " = private unnamed_addr constant <{ i64, [6 x i16] }> <{ i64 5, [6 x i16] [i16 70, i16 97, i16 108, i16 115, i16 101, i16 0] }>, align 8"
+    AddLine State, StringConstantIR(BooleanStringName(Unit, True), 4, NameCharacters("True"))
+    AddLine State, StringConstantIR(BooleanStringName(Unit, False), 5, NameCharacters("False"))
   End If
 End Sub
 
 'Returns the IR name of the constant of a string in quotes (EmitStringConstants).
 Private Function StringConstantName(Unit As SourceUnit, ByVal Node As Long) As String
   StringConstantName = "@m" & CStr(Unit.Index) & ".s" & CStr(Node)
+End Function
+
+'Returns the IR of the constant String named Name: the header every String has (the length, 0, and the number of
+'bytes as a BSTR has it; Strings.bas), then its Count characters and the 0 after them (Characters, as i16s). A
+'String value points 16 bytes into it, at the characters.
+Private Function StringConstantIR(ByVal Name As String, ByVal Count As Long, ByVal Characters As String) As String
+  StringConstantIR = Name & " = private unnamed_addr constant <{ i64, i32, i32, [" & CStr(Count + 1) & " x i16] }> <{ i64 " & CStr(Count) & _
+    ", i32 0, i32 " & CStr(Count * 2) & ", [" & CStr(Count + 1) & " x i16] [" & Characters & "] }>, align 8"
 End Function
 
 'Sets the program's name, which Err.Source gives for an error whose source the program did not give (owner,
@@ -896,10 +903,9 @@ Public Function EmitShared(ByVal UsesDivide As Boolean) As String
   'How many threads run the program's code (T43): the main thread from the start, another while the system calls
   'the program on it (EmitCallbackEntries) or while it ends (@ube.thread.end). The collector runs only at 1.
   AddLine State, "@ube.threads.running = internal global i64 1, align 8"
-  'The program's name as a String's constant (its length, then its characters and a 0), for Err.Source.
+  'The program's name as a String's constant (its header, then its characters and a 0), for Err.Source.
   If (Len(ProgramName) > 0) Then
-    AddLine State, "@ube.program.name = private unnamed_addr constant <{ i64, [" & CStr(Len(ProgramName) + 1) & " x i16] }> <{ i64 " & _
-      CStr(Len(ProgramName)) & ", [" & CStr(Len(ProgramName) + 1) & " x i16] [" & NameCharacters(ProgramName) & "] }>, align 8"
+    AddLine State, StringConstantIR("@ube.program.name", Len(ProgramName), NameCharacters(ProgramName))
   End If
   EmitThreadRoutines State
   EmitStringFreeRoutine State
@@ -3085,7 +3091,7 @@ Private Sub EmitArrayRoutines(State As EmitState)
   AddLine State, "  %empty = icmp eq i64 %text, 0"
   AddLine State, "  br i1 %empty, label %make, label %length"
   AddLine State, "length:"
-  AddLine State, "  %lengthp = getelementptr i8, ptr %chars, i64 -8"
+  AddLine State, "  %lengthp = getelementptr i8, ptr %chars, i64 -16"
   AddLine State, "  %units = load i64, ptr %lengthp"
   AddLine State, "  %unitbytes = mul i64 %units, 2"
   AddLine State, "  br label %make"
@@ -5739,8 +5745,8 @@ Private Function EmitNumberAsString(Unit As SourceUnit, State As EmitState, ByVa
   Name = NewTemp(State)
   AddTempSlot State, Slot
   If IsBoolean Then
-    AddLine State, "  " & Name & ".t = getelementptr i8, ptr " & BooleanStringName(Unit, True) & ", i64 8"
-    AddLine State, "  " & Name & ".f = getelementptr i8, ptr " & BooleanStringName(Unit, False) & ", i64 8"
+    AddLine State, "  " & Name & ".t = getelementptr i8, ptr " & BooleanStringName(Unit, True) & ", i64 16"
+    AddLine State, "  " & Name & ".f = getelementptr i8, ptr " & BooleanStringName(Unit, False) & ", i64 16"
     AddLine State, "  " & Name & ".true = icmp ne " & CarryOf(Unit, Node) & " " & State.Values(Node) & ", 0"
     AddLine State, "  " & Name & ".p = select i1 " & Name & ".true, ptr " & Name & ".t, ptr " & Name & ".f"
     AddLine State, "  " & Name & " = ptrtoint ptr " & Name & ".p to i64"
@@ -6203,8 +6209,8 @@ Private Sub EmitConcat(Unit As SourceUnit, State As EmitState, ByVal Node As Lon
     If (Kind = VALUE_STRING) Then
       Sides(Side) = State.Values(Child)
     ElseIf (Kind = VALUE_BOOLEAN) Then
-      AddLine State, "  " & Name & ".t = getelementptr i8, ptr " & BooleanStringName(Unit, True) & ", i64 8"
-      AddLine State, "  " & Name & ".f = getelementptr i8, ptr " & BooleanStringName(Unit, False) & ", i64 8"
+      AddLine State, "  " & Name & ".t = getelementptr i8, ptr " & BooleanStringName(Unit, True) & ", i64 16"
+      AddLine State, "  " & Name & ".f = getelementptr i8, ptr " & BooleanStringName(Unit, False) & ", i64 16"
       AddLine State, "  " & Name & ".true = icmp ne " & CarryOf(Unit, Child) & " " & State.Values(Child) & ", 0"
       AddLine State, "  " & Name & ".p = select i1 " & Name & ".true, ptr " & Name & ".t, ptr " & Name & ".f"
       AddLine State, "  " & Name & " = ptrtoint ptr " & Name & ".p to i64"
@@ -8508,7 +8514,7 @@ Private Sub EmitErrSourceText(Unit As SourceUnit, State As EmitState, ByVal Node
     AddLine State, "  " & Name & ".mine = select i1 " & Name & ".own, i64 " & Name & ".text, i64 0"
     Text = Name & ".mine"
     If (Len(ProgramName) > 0) Then
-      AddLine State, "  " & Name & ".namep = getelementptr i8, ptr @ube.program.name, i64 8"
+      AddLine State, "  " & Name & ".namep = getelementptr i8, ptr @ube.program.name, i64 16"
       AddLine State, "  " & Name & ".name = ptrtoint ptr " & Name & ".namep to i64"
       AddLine State, "  " & Name & ".named = icmp eq i8 " & Name & ".kind, " & CStr(ERR_SOURCE_PROGRAM)
       AddLine State, "  " & Name & ".from = select i1 " & Name & ".named, i64 " & Name & ".name, i64 " & Name & ".mine"
@@ -9742,7 +9748,7 @@ Private Sub EmitExpressionPart(Unit As SourceUnit, State As EmitState, ByVal Fir
           Else
             'The address of its characters in its constant (EmitStringConstants).
             Operation = NewTemp(State)
-            AddLine State, "  " & Operation & ".p = getelementptr i8, ptr " & StringConstantName(Unit, Unit.Nodes(Node).Link) & ", i64 8"
+            AddLine State, "  " & Operation & ".p = getelementptr i8, ptr " & StringConstantName(Unit, Unit.Nodes(Node).Link) & ", i64 16"
             AddLine State, "  " & Operation & " = ptrtoint ptr " & Operation & ".p to i64"
             State.Values(Node) = Operation
           End If
@@ -9897,7 +9903,7 @@ Private Sub EmitExpressionPart(Unit As SourceUnit, State As EmitState, ByVal Fir
         'The address of its characters in its constant (EmitStringConstants); the empty string's is 0.
         If (Unit.Tokens(Unit.Nodes(Node).Token).Length > 2) Then
           Operation = NewTemp(State)
-          AddLine State, "  " & Operation & ".p = getelementptr i8, ptr " & StringConstantName(Unit, Node) & ", i64 8"
+          AddLine State, "  " & Operation & ".p = getelementptr i8, ptr " & StringConstantName(Unit, Node) & ", i64 16"
           AddLine State, "  " & Operation & " = ptrtoint ptr " & Operation & ".p to i64"
           State.Values(Node) = Operation
         Else
@@ -13593,10 +13599,9 @@ Private Sub EmitClassRoutines(Unit As SourceUnit, State As EmitState)
     Node = Unit.Nodes(Node).NextSibling
   Loop
   AddLine State, ""
-  'The class's name as a String's constant (its length, then its characters and a 0), for TypeName.
-  AddLine State, Prefix & ".name = private unnamed_addr constant <{ i64, [" & CStr(Len(Unit.ModuleName) + 1) & " x i16] }> <{ i64 " & _
-    CStr(Len(Unit.ModuleName)) & ", [" & CStr(Len(Unit.ModuleName) + 1) & " x i16] [" & NameCharacters(Unit.ModuleName) & "] }>, align 8"
-  AddLine State, Prefix & ".meta = internal constant { ptr, i64, ptr, ptr, ptr, ptr, ptr, ptr, ptr } { ptr getelementptr (i8, ptr " & Prefix & ".name, i64 8), i64 " & _
+  'The class's name as a String's constant (its header, then its characters and a 0), for TypeName.
+  AddLine State, StringConstantIR(Prefix & ".name", Len(Unit.ModuleName), NameCharacters(Unit.ModuleName))
+  AddLine State, Prefix & ".meta = internal constant { ptr, i64, ptr, ptr, ptr, ptr, ptr, ptr, ptr } { ptr getelementptr (i8, ptr " & Prefix & ".name, i64 16), i64 " & _
     CStr(Unit.Nodes(Unit.Root).Size) & ", ptr " & Terminate & ", ptr " & Prefix & ".fields, ptr " & TerminateFrame & ", ptr " & Prefix & ".late, ptr " & _
     Prefix & ".visit, ptr " & TerminateFree & ", ptr " & TerminateCopy & " }"
   If State.LateBinding Then
