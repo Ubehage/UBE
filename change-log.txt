@@ -1,5 +1,10 @@
 UBE: list of changes, newest first.
 
+- **0.0.268** (2026-12-19): 0.0.267 taken back: a String's header is 8 bytes again (the characters' number only).
+  The owner made clear (2026-12-19) that UBE's goal is VB6's language and its functions, not DLLs written for VB6
+  or OLE's ways of passing data, so a String readable as a BSTR has no use, and it cost 8 bytes per String.
+  Cases string-bstr-header and string-bstr-header-long are gone with it.
+
 - **0.0.267** (2026-12-19): a String's header is now 16 bytes and has a BSTR's length too, so a DLL can read
   every UBE String as a BSTR (the owner's choice: "UBE's heap, BSTR layout"; "Keep 64-bit, both lengths").
   - The characters' number stays a LongLong 16 bytes before them; the 4 bytes just before them hold the number of

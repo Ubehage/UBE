@@ -1,8 +1,0 @@
-# A String is a BSTR for a DLL (0.0.267): oleaut32's SysStringLen and SysStringByteLen read the length of every
-# kind of String (made, joined, cut, kept for reuse, numbers, dates, the compiler's constants, a class's name and
-# the program's name) from its header.
-source = Program.UBE
-compiler-exit = 0
-program-exit = 0
-program-output = output.txt
-linux = skip oleaut32 is Windows'

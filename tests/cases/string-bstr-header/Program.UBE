@@ -1,4 +1,0 @@
-Type=Exe
-Module=Module1; Module1.bas
-Class=Thing; Thing.cls
-Startup="Sub Main"
