@@ -3234,8 +3234,8 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
               SetErrorAt Unit, Unit.Nodes(Node).Token, "A ParamArray in a Declare is not supported yet."
               Exit Function
             End If
-            SetErrorAt Unit, Unit.Nodes(Node).Token, "Arrays in a Declare are not supported yet."
-            Exit Function
+            'An array parameter (0.0.270): the address of the array variable, as VB6 passes it; the array goes locked
+            'and is taken back after the call as a record's arrays are (modEmit: EmitCall, IsDeclareArrayTake).
           End If
         End If
         If ((Unit.Nodes(Node).Flags = TYPE_LONG128) And (Node = Unit.Nodes(Procedure).Link)) Then
@@ -3254,8 +3254,12 @@ Private Function CheckSignature(Unit As SourceUnit, ByVal Procedure As Long) As 
             'locked during the call (0.0.265; of Strings and records 0.0.266), its Variants as their 24 bytes (0.0.269,
             'nothing taken back; modEmit: EmitRecordTakeWalk). Not yet: a Declare's record value.
             If IsVariantRecord(Unit, Unit.Nodes(Node).Record) Then
-              SetErrorAt Unit, Unit.Nodes(Node).Extra, "A Variant in a Declare is not supported yet."
-              Exit Function
+              'A Variant parameter (0.0.270): its 24 bytes, ByVal a copy's; nothing taken back (the owner's "Simple
+              'meaning", 2026-12-19). A Declare that gives one is not built yet.
+              If (Node = Unit.Nodes(Procedure).Link) Then
+                SetErrorAt Unit, Unit.Nodes(Node).Extra, "A Declare that gives a Variant is not supported yet."
+                Exit Function
+              End If
             ElseIf (Node = Unit.Nodes(Procedure).Link) Then
               SetErrorAt Unit, Unit.Nodes(Node).Extra, "A Declare that gives a record is not supported."
               Exit Function

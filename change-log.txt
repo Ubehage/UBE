@@ -1,5 +1,18 @@
 UBE: list of changes, newest first.
 
+- **0.0.270** (2026-12-19): a Variant parameter and an array parameter in a Declare (refused until now).
+  - A Variant parameter goes as the address of its 24 bytes, as UBE holds it (0.0.269's meaning for a record's
+    Variants); ByVal gives the address of a copy. Nothing is taken back after the call.
+  - An array parameter goes as the address of the array variable, as VB6 passes its SAFEARRAY. The array is locked
+    during the call and taken back after it as a record's arrays are (0.0.265, 0.0.266): elements changed in place
+    stay; an array the DLL puts in its place becomes UBE's copy; null empties it; another element size is error 13.
+    A fixed array passed cannot be replaced or emptied: error 13, the array kept. A Variant array the DLL replaces
+    is error 13 (0.0.269).
+  - A Declare that gives a Variant and a ParamArray in a Declare are still refused.
+  - Cases: declare-array-param, declare-array-param-records and declare-variant-param (new, through CallWindowProcW with AddressOf);
+    variant-declare is now the refusal of a Variant result; dyn-param-declare (the array refusal) is gone.
+  - Found: the case variant-array-write-places (0.0.176) had no case.txt, so it had never run. It has one now and passes.
+
 - **0.0.269** (2026-12-19): a record with Variants in a Declare (refused until now; the owner's choice,
   2026-12-19: "Simple meaning").
   - A Variant member, a fixed array of them, or one in a record inside goes as its 24 bytes, as UBE holds it (its

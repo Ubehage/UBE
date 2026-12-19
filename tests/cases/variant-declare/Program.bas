@@ -1,4 +1,4 @@
 Option Explicit
-Declare Sub Z Lib "kernel32" (V As Variant)
+Declare Function Z Lib "kernel32" () As Variant
 Sub Main()
 End Sub

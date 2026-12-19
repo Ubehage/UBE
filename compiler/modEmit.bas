@@ -3344,6 +3344,25 @@ Private Sub EmitDeclareArrayRoutines(State As EmitState)
   AddLine State, "  %same = icmp eq ptr %new, %old"
   AddLine State, "  br i1 %same, label %done, label %changed"
   AddLine State, "changed:"
+  'A block the caller made (BLOCK_FLAGS 1: a fixed array passed to an array parameter, 0.0.270) cannot be replaced or
+  'emptied: the DLL's is given back, the block put back, error 13 (VB6's for an array stored into a fixed array
+  'passed to an array parameter).
+  AddLine State, "  br i1 %hasold, label %oldkind, label %changednew"
+  AddLine State, "oldkind:"
+  AddLine State, "  %oflagsp = getelementptr i8, ptr %old, i64 " & CStr(BLOCK_FLAGS)
+  AddLine State, "  %oflags = load i64, ptr %oflagsp"
+  AddLine State, "  %callers = icmp eq i64 %oflags, 1"
+  AddLine State, "  br i1 %callers, label %fixedchanged, label %changednew"
+  AddLine State, "fixedchanged:"
+  AddLine State, "  %fhasnew = icmp ne ptr %new, null"
+  AddLine State, "  br i1 %fhasnew, label %fgive, label %frestore"
+  AddLine State, "fgive:"
+  AddLine State, "  call void @ube.library.destroyarray(ptr %new)"
+  AddLine State, "  br label %frestore"
+  AddLine State, "frestore:"
+  AddLine State, "  store ptr %old, ptr %place"
+  AddLine State, "  ret i32 13"
+  AddLine State, "changednew:"
   AddLine State, "  %hasnew = icmp ne ptr %new, null"
   AddLine State, "  br i1 %hasnew, label %check, label %emptied"
   AddLine State, "emptied:"
@@ -4703,6 +4722,25 @@ Private Function EmitCall(Unit As SourceUnit, State As EmitState, ByVal CallNode
         Unsnaps = Unsnaps & vbLf & "  notail call void " & RecordRoutine(Unit, State, Taken, "unsnap") & "(" & State.Values(Argument) & ")"
         Locks = Locks & vbLf & "  notail call void " & RecordRoutine(Unit, State, Taken, "lock") & "(" & State.Values(Argument) & ")"
       End If
+    ElseIf IsDeclareArrayTake(Unit, Argument) Then
+      'An array parameter (0.0.270): the block its variable holds as the call starts (%t<n>.rec), which the take
+      'routine compares with after the call; its bounds checked, its elements copied (Strings, records) and the
+      'array locked before it, as a record's arrays are.
+      Taken = Unit.Nodes(Argument).Link
+      Old = NewTemp(State)
+      State.EntryAllocas = State.EntryAllocas & vbLf & "  " & Old & ".rec = alloca ptr, align 8"
+      AddFrame State, 8
+      AddLine State, "  " & Old & ".block = load ptr, " & State.Values(Argument)
+      AddLine State, "  store ptr " & Old & ".block, ptr " & Old & ".rec"
+      Takes = Takes & vbLf & "  notail call void " & ArrayParameterRoutine(Unit, State, Taken, "take") & "(ptr %ctx, " & State.Values(Argument) & ", ptr " & Old & ".rec)"
+      Fits = Fits & vbLf & "  " & Old & ".fits = notail call i1 " & ArrayParameterRoutine(Unit, State, Taken, "fits") & "(" & State.Values(Argument) & ")" & vbLf & _
+        "  " & Old & ".fine = and i1 " & FitsValue & ", " & Old & ".fits"
+      FitsValue = Old & ".fine"
+      Snaps = Snaps & vbLf & "  " & Old & ".snap = notail call i1 " & ArrayParameterRoutine(Unit, State, Taken, "snap") & "(" & State.Values(Argument) & ")" & vbLf & _
+        "  " & Old & ".snapped = and i1 " & SnapsValue & ", " & Old & ".snap"
+      SnapsValue = Old & ".snapped"
+      Unsnaps = Unsnaps & vbLf & "  notail call void " & ArrayParameterRoutine(Unit, State, Taken, "unsnap") & "(" & State.Values(Argument) & ")"
+      Locks = Locks & vbLf & "  notail call void " & ArrayParameterRoutine(Unit, State, Taken, "lock") & "(" & State.Values(Argument) & ")"
     End If
     Argument = Unit.Nodes(Argument).NextSibling
   Loop
@@ -5010,6 +5048,7 @@ Private Function IsDeclareStringByRef(Unit As SourceUnit, ByVal Argument As Long
   If (Parameter = 0) Then Exit Function
   If (Unit.Nodes(Parameter).Flags <> TYPE_STRING) Then Exit Function
   If (Unit.Nodes(Parameter).Link <> PARAMETER_BYREF) Then Exit Function
+  If (Unit.Nodes(Parameter).Bounds <> 0) Then Exit Function
   Procedure = Unit.Nodes(Parameter).Parent
   If (Procedure = 0) Then Exit Function
   If (Unit.Nodes(Procedure).LastChild = 0) Then Exit Function
@@ -5029,11 +5068,28 @@ Private Function IsDeclareRecordTake(Unit As SourceUnit, ByVal Argument As Long)
   If (Parameter = 0) Then Exit Function
   If (Unit.Nodes(Parameter).Flags <> TYPE_RECORD) Then Exit Function
   If IsVariantRecord(Unit, Unit.Nodes(Parameter).Record) Then Exit Function
+  If (Unit.Nodes(Parameter).Bounds <> 0) Then Exit Function
   If Not (RecordHasStrings(Unit, Unit.Nodes(Parameter).Record) Or RecordHasArrays(Unit, Unit.Nodes(Parameter).Record)) Then Exit Function
   Procedure = Unit.Nodes(Parameter).Parent
   If (Procedure = 0) Then Exit Function
   If (Unit.Nodes(Procedure).LastChild = 0) Then Exit Function
   IsDeclareRecordTake = (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY)
+End Function
+
+'Tells whether an argument (its NODE_ARGUMENT) goes to an array parameter of a Declare (0.0.270): the address of the
+'array variable, the array locked during the call and taken back after it (EmitCall).
+Private Function IsDeclareArrayTake(Unit As SourceUnit, ByVal Argument As Long) As Boolean
+  Dim Parameter As Long
+  Dim Procedure As Long
+
+  If (Unit.Nodes(Argument).Kind <> NODE_ARGUMENT) Then Exit Function
+  Parameter = Unit.Nodes(Argument).Link
+  If (Parameter = 0) Then Exit Function
+  If (Unit.Nodes(Parameter).Bounds <> DYNAMIC_BOUNDS) Then Exit Function
+  Procedure = Unit.Nodes(Parameter).Parent
+  If (Procedure = 0) Then Exit Function
+  If (Unit.Nodes(Procedure).LastChild = 0) Then Exit Function
+  IsDeclareArrayTake = (Unit.Nodes(Unit.Nodes(Procedure).LastChild).Kind = NODE_LIBRARY)
 End Function
 
 'Returns the temporary slot that holds the String passed for a String parameter (Argument: its NODE_ARGUMENT,
@@ -6479,6 +6535,28 @@ Private Function RecordRoutine(Unit As SourceUnit, State As EmitState, ByVal Typ
   RecordRoutine = "@m" & CStr(Unit.Index) & ".r" & CStr(TypeNode) & "." & Which
 End Function
 
+'Returns the IR name of a routine for a Declare's array parameter (Parameter: its Dim; Which: "take", "fits", "snap",
+'"unsnap" or "lock"; EmitCall) and notes the parameter with the records' (TakeTypes), so its routines are written
+'with theirs (EmitRecordRoutines, EmitDeclareRoutines); with Strings in its elements, the library's StringTakeUnits
+'and StringFromUnits are noted too (0.0.270).
+Private Function ArrayParameterRoutine(Unit As SourceUnit, State As EmitState, ByVal Parameter As Long, ByVal Which As String) As String
+  Dim Strings As Boolean
+
+  If (InStr(State.TakeTypes, " " & CStr(Parameter) & " ") = 0) Then
+    State.TakeTypes = State.TakeTypes & CStr(Parameter) & " "
+    If (Unit.Nodes(Parameter).Flags = TYPE_STRING) Then
+      Strings = True
+    ElseIf (Unit.Nodes(Parameter).Flags = TYPE_RECORD) Then
+      Strings = RecordHasStrings(Unit, Unit.Nodes(Parameter).Record)
+    End If
+    If Strings Then
+      Refer Unit, State, FindLibraryProcedure(Unit, "strings", "stringtakeunits")
+      Refer Unit, State, FindLibraryProcedure(Unit, "strings", "stringfromunits")
+    End If
+  End If
+  ArrayParameterRoutine = DeclareRoutineBase(Unit, Parameter) & "." & Which
+End Function
+
 'Writes the routines of the records that hold Strings which the module uses (RecordRoutine), two for each
 'Type, both (ptr %ctx, ptr <record>):
 '- free gives back every String of the record and empties it. Like EmitFree, it lowers the stack limit into
@@ -6550,12 +6628,12 @@ End Sub
 Private Sub EmitDeclareRoutines(Unit As SourceUnit, State As EmitState, ByVal TypeNode As Long)
   Dim Name As String
 
-  Name = "@m" & CStr(Unit.Index) & ".r" & CStr(TypeNode)
+  Name = DeclareRoutineBase(Unit, TypeNode)
   'The raising flag is kept aside (%kept) while StringTakeUnits and the others run, so that one's error does
   'not stop the next; it is put back, with any raised meanwhile, at the end. %dll gets a DLL's array.
   EmitTakeRoutine Unit, State, TypeNode, Name & ".take(ptr %ctx, ptr %r, ptr %o)", "%o", "take"
   EmitTakeRoutine Unit, State, TypeNode, Name & ".adopt(ptr %ctx, ptr %r)", "", "adopt"
-  If RecordHasArrays(Unit, TypeNode) Then
+  If ((Unit.Nodes(TypeNode).Kind = NODE_DIM) Or RecordHasArrays(Unit, TypeNode)) Then
     'Before the call: whether every dynamic array's bounds fit a SAFEARRAY (fits), copies of the elements to
     'take after it (snap; unsnap gives them back when one fails), then each array locked (lock).
     AddLine State, ""
@@ -6563,7 +6641,7 @@ Private Sub EmitDeclareRoutines(Unit As SourceUnit, State As EmitState, ByVal Ty
     AddLine State, "entry:"
     AddLine State, "  %ok = alloca i1"
     AddLine State, "  store i1 true, ptr %ok"
-    EmitRecordTakeWalk Unit, State, TypeNode, "%r", "", "fits"
+    EmitDeclareWalk Unit, State, TypeNode, "%r", "", "fits"
     AddLine State, "  %okend = load i1, ptr %ok"
     AddLine State, "  ret i1 %okend"
     AddLine State, "}"
@@ -6572,22 +6650,43 @@ Private Sub EmitDeclareRoutines(Unit As SourceUnit, State As EmitState, ByVal Ty
     AddLine State, "entry:"
     AddLine State, "  %ok = alloca i1"
     AddLine State, "  store i1 true, ptr %ok"
-    EmitRecordTakeWalk Unit, State, TypeNode, "%r", "", "snap"
+    EmitDeclareWalk Unit, State, TypeNode, "%r", "", "snap"
     AddLine State, "  %okend = load i1, ptr %ok"
     AddLine State, "  ret i1 %okend"
     AddLine State, "}"
     AddLine State, ""
     AddLine State, "define internal void " & Name & ".unsnap(ptr %r) {"
     AddLine State, "entry:"
-    EmitRecordTakeWalk Unit, State, TypeNode, "%r", "", "unsnap"
+    EmitDeclareWalk Unit, State, TypeNode, "%r", "", "unsnap"
     AddLine State, "  ret void"
     AddLine State, "}"
     AddLine State, ""
     AddLine State, "define internal void " & Name & ".lock(ptr %r) {"
     AddLine State, "entry:"
-    EmitRecordTakeWalk Unit, State, TypeNode, "%r", "", "lock"
+    EmitDeclareWalk Unit, State, TypeNode, "%r", "", "lock"
     AddLine State, "  ret void"
     AddLine State, "}"
+  End If
+End Sub
+
+'Returns the start of the IR names of the routines for a Declare (EmitDeclareRoutines) of a record (TypeNode, a
+'Type: @m<u>.r<node>) or of an array parameter (its Dim: @m<u>.a<node>; 0.0.270).
+Private Function DeclareRoutineBase(Unit As SourceUnit, ByVal Node As Long) As String
+  If (Unit.Nodes(Node).Kind = NODE_DIM) Then
+    DeclareRoutineBase = "@m" & CStr(Unit.Index) & ".a" & CStr(Node)
+  Else
+    DeclareRoutineBase = "@m" & CStr(Unit.Index) & ".r" & CStr(Node)
+  End If
+End Function
+
+'Writes a Declare routine's work (Mode) on what is at Base (OldBase: its bytes before the call, or ""): a record's
+'(Node a Type: EmitRecordTakeWalk) or an array parameter's variable (Node its Dim: EmitTakeOne, the array as a
+'record's array member is; 0.0.270).
+Private Sub EmitDeclareWalk(Unit As SourceUnit, State As EmitState, ByVal Node As Long, ByVal Base As String, ByVal OldBase As String, ByVal Mode As String)
+  If (Unit.Nodes(Node).Kind = NODE_DIM) Then
+    EmitTakeOne Unit, State, Node, Base, OldBase, Mode
+  Else
+    EmitRecordTakeWalk Unit, State, Node, Base, OldBase, Mode
   End If
 End Sub
 
@@ -6603,7 +6702,7 @@ Private Sub EmitTakeRoutine(Unit As SourceUnit, State As EmitState, ByVal TypeNo
   AddLine State, "  %flag0 = load i8, ptr %flagp"
   AddLine State, "  store i8 %flag0, ptr %kept"
   AddLine State, "  store i8 0, ptr %flagp"
-  EmitRecordTakeWalk Unit, State, TypeNode, "%r", OldBase, Mode
+  EmitDeclareWalk Unit, State, TypeNode, "%r", OldBase, Mode
   AddLine State, "  %keptend = load i8, ptr %kept"
   AddLine State, "  store i8 %keptend, ptr %flagp"
   AddLine State, "  ret void"

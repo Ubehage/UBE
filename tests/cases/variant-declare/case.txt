@@ -1,4 +1,4 @@
-# A Variant in a Declare (0.0.95): not supported yet.
+# A Declare that gives a Variant is not supported yet (a Variant parameter is, since 0.0.270).
 compiler-exit = 1
-message = {source}(2,36): error:
-message = A Variant in a Declare is not supported yet.
+message = {source}(2,41): error:
+message = A Declare that gives a Variant is not supported yet.
